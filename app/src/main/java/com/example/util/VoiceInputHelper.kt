@@ -11,7 +11,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
+
+enum class VoiceInputLanguage(
+    val localeTag: String,
+    val nativeLabel: String,
+    val shortBadge: String
+) {
+    AR_MA("ar-MA", "العربية (المغرب)", "AR-MA"),
+    FR_FR("fr-FR", "Français (France)", "FR"),
+    EN_US("en-US", "English (US)", "EN");
+
+    companion object {
+        fun fromTag(tag: String?): VoiceInputLanguage? {
+            if (tag.isNullOrBlank()) return null
+            return entries.find { it.localeTag.equals(tag.trim(), ignoreCase = true) }
+        }
+
+        fun resolve(savedTag: String?, appLanguage: AppLanguage): VoiceInputLanguage {
+            return fromTag(savedTag) ?: when (appLanguage) {
+                AppLanguage.AR -> AR_MA
+                AppLanguage.FR -> FR_FR
+                AppLanguage.EN -> EN_US
+            }
+        }
+    }
+}
 
 object VoiceInputHelper {
 
@@ -20,8 +46,11 @@ object VoiceInputHelper {
         return probe.resolveActivity(context.packageManager) != null
     }
 
-    fun buildRecognizerIntent(strings: AppStrings): Intent {
-        val localeTag = strings.speechRecognitionLocaleTag()
+    fun buildRecognizerIntent(
+        strings: AppStrings,
+        voiceLanguage: VoiceInputLanguage
+    ): Intent {
+        val localeTag = voiceLanguage.localeTag
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -62,12 +91,14 @@ object VoiceInputHelper {
 @Composable
 fun rememberVoiceInputLauncher(
     strings: AppStrings,
+    voiceLanguage: VoiceInputLanguage,
     onTextRecognized: (String) -> Unit,
     onUnavailable: () -> Unit,
     onNoMatch: () -> Unit
 ): () -> Unit {
     val context = LocalContext.current
     val latestStrings by rememberUpdatedState(strings)
+    val latestVoiceLanguage by rememberUpdatedState(voiceLanguage)
     val latestOnText by rememberUpdatedState(onTextRecognized)
     val latestOnUnavailable by rememberUpdatedState(onUnavailable)
     val latestOnNoMatch by rememberUpdatedState(onNoMatch)
@@ -90,7 +121,12 @@ fun rememberVoiceInputLauncher(
             latestOnUnavailable()
         } else {
             try {
-                launcher.launch(VoiceInputHelper.buildRecognizerIntent(latestStrings))
+                launcher.launch(
+                    VoiceInputHelper.buildRecognizerIntent(
+                        strings = latestStrings,
+                        voiceLanguage = latestVoiceLanguage
+                    )
+                )
             } catch (_: ActivityNotFoundException) {
                 latestOnUnavailable()
             } catch (_: SecurityException) {

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
@@ -79,6 +80,7 @@ import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
 import com.example.util.VoiceInputHelper
+import com.example.util.VoiceInputLanguage
 import com.example.util.rememberVoiceInputLauncher
 import kotlinx.coroutines.launch
 
@@ -89,6 +91,8 @@ private enum class TaskVoiceTarget { TITLE, DESCRIPTION }
 fun TaskEditorDialog(
     initialTask: TaskRecord,
     isExistingTask: Boolean = initialTask.title.isNotBlank(),
+    voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.EN_US,
+    onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit = {},
     onDraftChange: (TaskRecord) -> Unit = {},
     onSave: (TaskRecord) -> Unit,
     onDelete: (String) -> Unit,
@@ -120,6 +124,7 @@ fun TaskEditorDialog(
 
     val launchVoiceInput = rememberVoiceInputLauncher(
         strings = strings,
+        voiceLanguage = voiceInputLanguage,
         onTextRecognized = { spoken ->
             draft = when (voiceTarget) {
                 TaskVoiceTarget.TITLE -> draft.copy(
@@ -322,6 +327,34 @@ fun TaskEditorDialog(
                             .fillMaxWidth()
                             .testTag("task_editor_description_input")
                     )
+
+                    // Voice Input Language selector (ar-MA / fr-FR / en-US)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        VoiceInputLanguage.entries.forEach { lang ->
+                            val selected = voiceInputLanguage == lang
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectVoiceInputLanguage(lang) },
+                                label = { Text("${lang.nativeLabel} (${lang.localeTag})") },
+                                leadingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Language,
+                                            contentDescription = strings.voiceInputLanguageLabel,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                modifier = Modifier.testTag(
+                                    "task_editor_voice_lang_${lang.localeTag.lowercase().replace('-', '_')}"
+                                )
+                            )
+                        }
+                    }
 
                     // Due Date & Time section
                     Text(

@@ -277,7 +277,8 @@ data class UserPreferencesSnapshot(
     val isDarkMode: Boolean? = null,
     val focusWorkMinutes: Int = 25,
     val focusBreakMinutes: Int = 5,
-    val languageCode: String = "en"
+    val languageCode: String = "en",
+    val voiceInputLanguageTag: String? = null
 )
 
 data class WorkspaceBackupData(
@@ -299,5 +300,29 @@ sealed interface BackupParseResult {
     data class Success(val data: WorkspaceBackupData) : BackupParseResult
     data class Error(val message: String) : BackupParseResult
 }
+
+data class AutoBackupFileInfo(
+    val uriString: String,
+    val displayName: String,
+    val lastModifiedMillis: Long
+)
+
+data class AutoBackupState(
+    val folderUri: String? = null,
+    val folderDisplayName: String? = null,
+    val lastBackupAtMillis: Long? = null,
+    val lastError: String? = null,
+    val isPrompted: Boolean = true,
+    val isLoaded: Boolean = false,
+    val isWorking: Boolean = false
+)
+
+data class PendingAutoRestore(
+    val backup: WorkspaceBackupData,
+    val fileName: String,
+    val availableFiles: List<AutoBackupFileInfo> = emptyList(),
+    val isFreshInstallPrompt: Boolean = false
+)
+
 
 

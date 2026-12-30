@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PushPin
@@ -122,6 +123,7 @@ import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
 import com.example.util.NotePdfExporter
 import com.example.util.VoiceInputHelper
+import com.example.util.VoiceInputLanguage
 import com.example.util.rememberVoiceInputLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -137,6 +139,8 @@ fun NoteEditorDialog(
     templates: List<NoteTemplate>,
     linkableNotes: List<NoteRecord>,
     linkableBoards: List<MindMapBoard>,
+    voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.EN_US,
+    onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit = {},
     onDraftChange: (NoteRecord) -> Unit = {},
     onSave: (NoteRecord) -> Unit,
     onDelete: (String) -> Unit,
@@ -181,6 +185,7 @@ fun NoteEditorDialog(
     var syncDialogItem by remember { mutableStateOf<ChecklistItem?>(null) }
     var showPdfMenu by remember { mutableStateOf(false) }
     var isExportingPdf by remember { mutableStateOf(false) }
+    var showVoiceLanguageMenu by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -224,6 +229,7 @@ fun NoteEditorDialog(
 
     val launchVoiceInput = rememberVoiceInputLauncher(
         strings = strings,
+        voiceLanguage = voiceInputLanguage,
         onTextRecognized = { spoken ->
             isPreviewMode = false
             draft = draft.copy(
@@ -733,7 +739,7 @@ fun NoteEditorDialog(
                         FilterChip(
                             selected = false,
                             onClick = launchVoiceInput,
-                            label = { Text(strings.voiceInput) },
+                            label = { Text("${strings.voiceInput} (${voiceInputLanguage.shortBadge})") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Mic,
@@ -743,6 +749,46 @@ fun NoteEditorDialog(
                             },
                             modifier = Modifier.testTag("note_editor_voice_button")
                         )
+                        Box {
+                            FilterChip(
+                                selected = showVoiceLanguageMenu,
+                                onClick = { showVoiceLanguageMenu = true },
+                                label = { Text(voiceInputLanguage.shortBadge) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Language,
+                                        contentDescription = strings.voiceInputLanguageLabel,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("note_editor_voice_lang_button")
+                            )
+                            DropdownMenu(
+                                expanded = showVoiceLanguageMenu,
+                                onDismissRequest = { showVoiceLanguageMenu = false }
+                            ) {
+                                VoiceInputLanguage.entries.forEach { lang ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("${lang.nativeLabel} (${lang.localeTag})")
+                                        },
+                                        leadingIcon = {
+                                            if (lang == voiceInputLanguage) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            onSelectVoiceInputLanguage(lang)
+                                            showVoiceLanguageMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         FilterChip(
                             selected = isPreviewMode,
                             onClick = { isPreviewMode = !isPreviewMode },

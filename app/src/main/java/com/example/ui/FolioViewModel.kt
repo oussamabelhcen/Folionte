@@ -1,10 +1,15 @@
 package com.example.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.data.backup.WorkspaceBackupManager
+import com.example.data.backup.AutoBackupManager
+import com.example.data.model.AutoBackupFileInfo
+import com.example.data.model.AutoBackupState
 import com.example.data.model.BacklinkTargetType
+import com.example.data.model.BackupParseResult
 import com.example.data.model.BackupRestoreMode
 import com.example.data.model.BranchColor
 import com.example.data.model.CalendarEntry
@@ -18,6 +23,7 @@ import com.example.data.model.MindMapNode
 import com.example.data.model.NoteBacklink
 import com.example.data.model.NoteRecord
 import com.example.data.model.NoteTemplate
+import com.example.data.model.PendingAutoRestore
 import com.example.data.model.TaskFilter
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
@@ -25,21 +31,19 @@ import com.example.data.model.WorkspaceBackupData
 import com.example.data.model.WorkspaceSection
 import com.example.data.repository.FolioRepository
 import com.example.data.repository.ThemePreferencesRepository
-import com.example.data.supabase.CloudSyncStatus
-import com.example.data.supabase.SupabaseClient
-import com.example.data.supabase.SupabaseResult
-import com.example.data.supabase.SupabaseSession
-import com.example.data.supabase.SupabaseSyncService
 import com.example.ui.brainstorming.MindMapLayoutEngine
 import com.example.ui.components.QuickCaptureMode
 import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.stringsForLanguage
 import com.example.util.CalendarDate
+import com.example.util.VoiceInputLanguage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,13 +55,10 @@ data class FolioUiState(
     val activeSection: WorkspaceSection = WorkspaceSection.DASHBOARD,
     val isDarkMode: Boolean? = null,
     val language: AppLanguage = AppLanguage.EN,
+    val voiceInputLanguage: VoiceInputLanguage = VoiceInputLanguage.EN_US,
     val isAppLockEnabled: Boolean = false,
-    val isSupabaseConfigured: Boolean = false,
-    val supabaseSession: SupabaseSession? = null,
-    val syncStatus: CloudSyncStatus = CloudSyncStatus.LOCAL_ONLY,
-    val lastSyncedAt: Long? = null,
-    val isAuthBusy: Boolean = false,
-    val authErrorMessage: String? = null,
+    val autoBackup: AutoBackupState = AutoBackupState(),
+    val pendingAutoRestore: PendingAutoRestore? = null,
     val allNotes: List<NoteRecord> = emptyList(),
     val allNoteTemplates: List<NoteTemplate> = FolioRepository.BUILT_IN_TEMPLATES,
     val allTasks: List<TaskRecord> = emptyList(),
@@ -172,16 +173,14 @@ private data class LocalNavState(
     val focusTimer: FocusTimerState = FocusTimerState(),
     val isSettingsOpen: Boolean = false,
     val statusBannerMessage: String? = null,
-    val syncStatusOverride: CloudSyncStatus? = null,
-    val isAuthBusy: Boolean = false,
-    val authErrorMessage: String? = null
+    val isAutoBackupWorking: Boolean = false,
+    val pendingAutoRestore: PendingAutoRestore? = null
 )
 
 class FolioViewModel(
+    private val appContext: Context,
     private val repository: FolioRepository,
-    private val themePreferences: ThemePreferencesRepository,
-    private val supabaseClient: SupabaseClient,
-    private val supabaseSyncService: SupabaseSyncService
+    private val themePreferences: ThemePreferencesRepository
 ) : ViewModel() {
 
     private val navState = MutableStateFlow(LocalNavState())
@@ -189,6 +188,7 @@ class FolioViewModel(
     private val mindMapWriteMutex = Mutex()
     private var initialBoardSeeded = false
     private var focusTickerJob: Job? = null
+    private var debouncedBackupJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -216,6 +216,35 @@ class FolioViewModel(
                 }
             }
         }
+
+        // Observe all workspace tables + preferences and schedule debounced automatic SAF backups
+        viewModelScope.launch {
+            combine(
+                repository.allNotes,
+                repository.allTasks,
+                repository.allMindMapBoards,
+                repository.customNoteTemplates,
+                themePreferences.preferencesSnapshot
+            ) { notes, tasks, boards, templates, prefs ->
+                listOf(notes, tasks, boards, templates, prefs)
+            }
+                .drop(1)
+                .collect {
+                    scheduleDebouncedAutoBackup()
+                }
+        }
+    }
+
+    private fun scheduleDebouncedAutoBackup() {
+        debouncedBackupJob?.cancel()
+        debouncedBackupJob = viewModelScope.launch {
+            delay(AUTO_BACKUP_DEBOUNCE_MS)
+            AutoBackupManager.backupIfConfigured(
+                context = appContext,
+                repository = repository,
+                preferences = themePreferences
+            )
+        }
     }
 
     private val notesAndTemplates = combine(
@@ -225,20 +254,20 @@ class FolioViewModel(
         notes to (FolioRepository.BUILT_IN_TEMPLATES + customTemplates)
     }
 
-    private data class CloudAndPrefsBundle(
+    private data class PrefsBundle(
         val prefs: com.example.data.model.UserPreferencesSnapshot,
-        val session: SupabaseSession?,
-        val lastSynced: Long?,
-        val appLockEnabled: Boolean
+        val voiceLanguage: VoiceInputLanguage,
+        val appLockEnabled: Boolean,
+        val autoBackup: AutoBackupState
     )
 
-    private val cloudAndPrefs = combine(
+    private val prefsBundle = combine(
         themePreferences.preferencesSnapshot,
-        themePreferences.supabaseSession,
-        themePreferences.lastSyncedAt,
-        themePreferences.appLockEnabled
-    ) { prefs, session, lastSynced, appLockEnabled ->
-        CloudAndPrefsBundle(prefs, session, lastSynced, appLockEnabled)
+        themePreferences.voiceInputLanguage,
+        themePreferences.appLockEnabled,
+        themePreferences.autoBackupState
+    ) { prefs, voiceLang, appLockEnabled, autoBackup ->
+        PrefsBundle(prefs, voiceLang, appLockEnabled, autoBackup)
     }
 
     private val mergedMindMapBoards = combine(
@@ -263,12 +292,10 @@ class FolioViewModel(
         notesAndTemplates,
         repository.allTasks,
         mergedMindMapBoards,
-        cloudAndPrefs,
+        prefsBundle,
         navState
     ) { (notes, templates), tasks, boards, bundle, local ->
         val prefs = bundle.prefs
-        val session = bundle.session
-        val lastSynced = bundle.lastSynced
         val liveLinkedTask = local.focusTimer.linkedTaskId?.let { id -> tasks.find { it.id == id } }
         val syncedFocusTimer = if (liveLinkedTask != null) {
             local.focusTimer.copy(
@@ -278,24 +305,14 @@ class FolioViewModel(
         } else {
             local.focusTimer
         }
-        val resolvedSyncStatus = when {
-            !supabaseClient.isConfigured || session == null -> CloudSyncStatus.LOCAL_ONLY
-            local.syncStatusOverride != null -> local.syncStatusOverride
-            !supabaseSyncService.isNetworkOnline() -> CloudSyncStatus.OFFLINE
-            lastSynced != null -> CloudSyncStatus.SYNCED
-            else -> CloudSyncStatus.LOCAL_ONLY
-        }
         FolioUiState(
             activeSection = local.activeSection,
             isDarkMode = prefs.isDarkMode,
             language = AppLanguage.fromCode(prefs.languageCode),
+            voiceInputLanguage = bundle.voiceLanguage,
             isAppLockEnabled = bundle.appLockEnabled,
-            isSupabaseConfigured = supabaseClient.isConfigured,
-            supabaseSession = session,
-            syncStatus = resolvedSyncStatus,
-            lastSyncedAt = lastSynced,
-            isAuthBusy = local.isAuthBusy,
-            authErrorMessage = local.authErrorMessage,
+            autoBackup = bundle.autoBackup.copy(isWorking = local.isAutoBackupWorking),
+            pendingAutoRestore = local.pendingAutoRestore,
             allNotes = notes,
             allNoteTemplates = templates,
             allTasks = tasks,
@@ -321,7 +338,7 @@ class FolioViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = FolioUiState(isSupabaseConfigured = supabaseClient.isConfigured)
+        initialValue = FolioUiState()
     )
 
     fun selectSection(section: WorkspaceSection) {
@@ -340,137 +357,166 @@ class FolioViewModel(
         }
     }
 
+    fun setVoiceInputLanguage(voiceLanguage: VoiceInputLanguage) {
+        viewModelScope.launch {
+            themePreferences.setVoiceInputLanguage(voiceLanguage)
+        }
+    }
+
     fun setAppLockEnabled(enabled: Boolean) {
         viewModelScope.launch {
             themePreferences.setAppLockEnabled(enabled)
         }
     }
 
-    // --- Stage 5: Supabase Auth & Offline-First Cloud Sync ---
+    // --- Automatic SAF Folder Backup & Restore ---
 
-    fun clearAuthError() {
-        navState.update { it.copy(authErrorMessage = null) }
-    }
-
-    fun signInSupabase(email: String, password: String) {
-        val trimmedEmail = email.trim()
-        if (trimmedEmail.isBlank() || password.isBlank()) {
-            navState.update { it.copy(authErrorMessage = "Enter both email and password.") }
-            return
-        }
+    fun dismissFirstLaunchBackupPrompt() {
         viewModelScope.launch {
-            navState.update { it.copy(isAuthBusy = true, authErrorMessage = null) }
-            when (val result = supabaseClient.signInWithPassword(trimmedEmail, password)) {
-                is SupabaseResult.Success -> {
-                    themePreferences.saveSupabaseSession(result.data)
-                    navState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authErrorMessage = null,
-                            statusBannerMessage = "Signed in as ${result.data.email}"
-                        )
-                    }
-                    syncWithSupabaseNow(sessionOverride = result.data)
-                }
-                is SupabaseResult.Error -> {
-                    navState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authErrorMessage = result.message
-                        )
-                    }
-                }
-            }
+            themePreferences.markAutoBackupPrompted()
         }
     }
 
-    fun signUpSupabase(email: String, password: String) {
-        val trimmedEmail = email.trim()
-        if (trimmedEmail.isBlank() || password.length < 6) {
-            navState.update { it.copy(authErrorMessage = "Enter a valid email and a password of at least 6 characters.") }
-            return
-        }
+    fun onAutoBackupFolderSelected(treeUri: Uri, openRestoreIfFound: Boolean = false) {
         viewModelScope.launch {
-            navState.update { it.copy(isAuthBusy = true, authErrorMessage = null) }
-            when (val result = supabaseClient.signUp(trimmedEmail, password)) {
-                is SupabaseResult.Success -> {
-                    val session = result.data
-                    if (session != null) {
-                        themePreferences.saveSupabaseSession(session)
+            navState.update { it.copy(isAutoBackupWorking = true) }
+            try {
+                val previousUri = themePreferences.getAutoBackupFolderUriOnce()
+                val permissionResult = AutoBackupManager.takePersistableFolderPermission(
+                    context = appContext,
+                    newTreeUri = treeUri,
+                    previousTreeUriString = previousUri
+                )
+                if (permissionResult.isFailure) {
+                    val err = permissionResult.exceptionOrNull()?.message
+                        ?: "Could not grant folder permission"
+                    themePreferences.recordAutoBackupError(err)
+                    navState.update { it.copy(statusBannerMessage = err) }
+                    return@launch
+                }
+
+                val displayName = permissionResult.getOrThrow()
+                themePreferences.setAutoBackupFolder(treeUri.toString(), displayName)
+
+                val isDbEmpty = repository.isDatabaseEmptyOnce()
+                val scan = AutoBackupManager.scanFolderForBackups(appContext, treeUri)
+                val strings = stringsForLanguage(uiState.value.language)
+
+                when {
+                    isDbEmpty && scan.latestValidBackup != null -> {
                         navState.update {
                             it.copy(
-                                isAuthBusy = false,
-                                authErrorMessage = null,
-                                statusBannerMessage = "Account created for ${session.email}"
-                            )
-                        }
-                        syncWithSupabaseNow(sessionOverride = session)
-                    } else {
-                        navState.update {
-                            it.copy(
-                                isAuthBusy = false,
-                                authErrorMessage = null,
-                                statusBannerMessage = "Check your email to confirm your Supabase account, then sign in."
+                                pendingAutoRestore = PendingAutoRestore(
+                                    backup = scan.latestValidBackup,
+                                    fileName = scan.latestValidFileName ?: "backup.json",
+                                    availableFiles = scan.files,
+                                    isFreshInstallPrompt = true
+                                )
                             )
                         }
                     }
-                }
-                is SupabaseResult.Error -> {
-                    navState.update {
-                        it.copy(
-                            isAuthBusy = false,
-                            authErrorMessage = result.message
+                    openRestoreIfFound && scan.latestValidBackup != null -> {
+                        navState.update {
+                            it.copy(
+                                pendingAutoRestore = PendingAutoRestore(
+                                    backup = scan.latestValidBackup,
+                                    fileName = scan.latestValidFileName ?: "backup.json",
+                                    availableFiles = scan.files,
+                                    isFreshInstallPrompt = false
+                                )
+                            )
+                        }
+                    }
+                    openRestoreIfFound -> {
+                        navState.update {
+                            it.copy(statusBannerMessage = scan.errorMessage ?: strings.autoBackupNoFilesFound)
+                        }
+                    }
+                    !isDbEmpty -> {
+                        AutoBackupManager.backupIfConfigured(
+                            context = appContext,
+                            repository = repository,
+                            preferences = themePreferences,
+                            forceWrite = true
                         )
+                        navState.update { it.copy(statusBannerMessage = strings.autoBackupFolderUpdated) }
+                    }
+                    else -> {
+                        navState.update { it.copy(statusBannerMessage = strings.autoBackupFolderUpdated) }
                     }
                 }
+            } finally {
+                navState.update { it.copy(isAutoBackupWorking = false) }
             }
         }
     }
 
-    fun signOutSupabase() {
-        val activeSession = uiState.value.supabaseSession
+    fun requestRestoreFromAutoBackupFolder() {
         viewModelScope.launch {
-            if (activeSession != null) {
-                supabaseClient.signOut(activeSession.accessToken)
-            }
-            themePreferences.saveSupabaseSession(null)
-            navState.update {
-                it.copy(
-                    syncStatusOverride = CloudSyncStatus.LOCAL_ONLY,
-                    authErrorMessage = null,
-                    statusBannerMessage = "Signed out — switched to Local Only mode"
-                )
+            val folderUriStr = themePreferences.getAutoBackupFolderUriOnce() ?: return@launch
+            val treeUri = runCatching { Uri.parse(folderUriStr) }.getOrNull() ?: return@launch
+            val strings = stringsForLanguage(uiState.value.language)
+            navState.update { it.copy(isAutoBackupWorking = true) }
+            try {
+                if (!AutoBackupManager.hasPersistedFolderPermission(appContext, treeUri)) {
+                    val msg = "Backup folder access was revoked. Please choose a folder again."
+                    themePreferences.recordAutoBackupError(msg)
+                    navState.update { it.copy(statusBannerMessage = msg) }
+                    return@launch
+                }
+                val scan = AutoBackupManager.scanFolderForBackups(appContext, treeUri)
+                if (scan.latestValidBackup != null) {
+                    val isDbEmpty = repository.isDatabaseEmptyOnce()
+                    navState.update {
+                        it.copy(
+                            pendingAutoRestore = PendingAutoRestore(
+                                backup = scan.latestValidBackup,
+                                fileName = scan.latestValidFileName ?: "backup.json",
+                                availableFiles = scan.files,
+                                isFreshInstallPrompt = isDbEmpty
+                            )
+                        )
+                    }
+                } else {
+                    navState.update {
+                        it.copy(statusBannerMessage = scan.errorMessage ?: strings.autoBackupNoFilesFound)
+                    }
+                }
+            } finally {
+                navState.update { it.copy(isAutoBackupWorking = false) }
             }
         }
     }
 
-    fun syncWithSupabaseNow(sessionOverride: SupabaseSession? = null) {
-        val session = sessionOverride ?: uiState.value.supabaseSession
-        if (!supabaseClient.isConfigured || session == null) {
-            navState.update {
-                it.copy(
-                    syncStatusOverride = CloudSyncStatus.LOCAL_ONLY,
-                    statusBannerMessage = "Running in Local Only mode"
-                )
-            }
-            return
-        }
+    fun selectAutoRestoreFile(file: AutoBackupFileInfo) {
+        val current = navState.value.pendingAutoRestore ?: return
         viewModelScope.launch {
-            navState.update { it.copy(syncStatusOverride = CloudSyncStatus.SYNCING, authErrorMessage = null) }
-            val outcome = supabaseSyncService.syncWorkspace(session)
-            if (outcome.refreshedSession != null && outcome.refreshedSession != session) {
-                themePreferences.saveSupabaseSession(outcome.refreshedSession)
-            }
-            if (outcome.syncedAtMillis != null) {
-                themePreferences.setLastSyncedAt(outcome.syncedAtMillis)
-            }
-            navState.update {
-                it.copy(
-                    syncStatusOverride = outcome.status,
-                    statusBannerMessage = outcome.message
-                )
+            navState.update { it.copy(isAutoBackupWorking = true) }
+            try {
+                val uri = runCatching { Uri.parse(file.uriString) }.getOrNull() ?: return@launch
+                when (val parsed = AutoBackupManager.readAndParseBackupFile(appContext, uri)) {
+                    is BackupParseResult.Success -> {
+                        navState.update {
+                            it.copy(
+                                pendingAutoRestore = current.copy(
+                                    backup = parsed.data,
+                                    fileName = file.displayName
+                                )
+                            )
+                        }
+                    }
+                    is BackupParseResult.Error -> {
+                        navState.update { it.copy(statusBannerMessage = parsed.message) }
+                    }
+                }
+            } finally {
+                navState.update { it.copy(isAutoBackupWorking = false) }
             }
         }
+    }
+
+    fun dismissPendingAutoRestore() {
+        navState.update { it.copy(pendingAutoRestore = null) }
     }
 
     // --- Notes actions ---
@@ -1488,22 +1534,21 @@ class FolioViewModel(
         navState.update { it.copy(isSettingsOpen = false) }
     }
 
-    suspend fun buildFullBackupJson(): String {
-        val prefs = themePreferences.getSnapshotOnce()
-        val snapshot = repository.buildFullBackupSnapshot(prefs)
-        return WorkspaceBackupManager.encodeToJson(snapshot)
-    }
-
     fun restoreWorkspaceBackup(backup: WorkspaceBackupData, mode: BackupRestoreMode) {
         viewModelScope.launch {
             try {
                 repository.restoreBackup(backup, mode)
                 themePreferences.applyPreferencesSnapshot(backup.preferences)
+                val folderUri = themePreferences.getAutoBackupFolderUriOnce()
+                if (mode == BackupRestoreMode.REPLACE) {
+                    AutoBackupManager.markHashAfterRestore(backup, folderUri)
+                }
                 val summary = "${backup.notes.size} notes, ${backup.tasks.size} tasks, ${backup.mindMapBoards.size} maps"
-                val verb = if (mode == BackupRestoreMode.REPLACE) "Replaced workspace" else "Merged backup"
+                val verb = if (mode == BackupRestoreMode.REPLACE) "Restored workspace" else "Merged backup"
                 navState.update {
                     it.copy(
                         isSettingsOpen = false,
+                        pendingAutoRestore = null,
                         editingNote = null,
                         editingTask = null,
                         quickAddDate = null,
@@ -1515,7 +1560,10 @@ class FolioViewModel(
                 }
             } catch (e: Exception) {
                 navState.update {
-                    it.copy(statusBannerMessage = "Restore failed: ${e.message ?: "unexpected error"}")
+                    it.copy(
+                        pendingAutoRestore = null,
+                        statusBannerMessage = "Restore failed: ${e.message ?: "unexpected error"}"
+                    )
                 }
             }
         }
@@ -1531,19 +1579,21 @@ class FolioViewModel(
 
     override fun onCleared() {
         focusTickerJob?.cancel()
+        debouncedBackupJob?.cancel()
         super.onCleared()
     }
 
     companion object {
+        private const val AUTO_BACKUP_DEBOUNCE_MS = 2_500L
+
         fun provideFactory(
+            appContext: Context,
             repository: FolioRepository,
-            themePreferences: ThemePreferencesRepository,
-            supabaseClient: SupabaseClient,
-            supabaseSyncService: SupabaseSyncService
+            themePreferences: ThemePreferencesRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return FolioViewModel(repository, themePreferences, supabaseClient, supabaseSyncService) as T
+                return FolioViewModel(appContext.applicationContext, repository, themePreferences) as T
             }
         }
     }

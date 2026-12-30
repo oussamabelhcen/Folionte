@@ -1,10 +1,6 @@
 package com.example.ui.components
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,78 +13,48 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.MergeType
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.data.backup.WorkspaceBackupManager
-import com.example.data.model.BackupParseResult
-import com.example.data.model.BackupRestoreMode
-import com.example.data.model.WorkspaceBackupData
-import com.example.data.supabase.CloudSyncStatus
 import com.example.security.SyncDialogSecureFlag
 import com.example.ui.FolioUiState
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.MonoFontFamily
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.example.util.VoiceInputLanguage
 
 @Composable
 fun SettingsDialog(
@@ -97,86 +63,15 @@ fun SettingsDialog(
     onToggleTheme: () -> Unit,
     onToggleAppLock: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onSignInSupabase: (email: String, password: String) -> Unit,
-    onSignUpSupabase: (email: String, password: String) -> Unit,
-    onSignOutSupabase: () -> Unit,
-    onSyncNow: () -> Unit,
-    onClearAuthError: () -> Unit,
+    onSelectVoiceInputLanguage: (VoiceInputLanguage) -> Unit,
     onUpdateFocusDurations: (workMinutes: Int, breakMinutes: Int) -> Unit,
-    onBuildBackupJson: suspend () -> String,
-    onRestoreBackup: (WorkspaceBackupData, BackupRestoreMode) -> Unit,
-    onShowMessage: (String) -> Unit,
+    onChangeBackupFolder: () -> Unit,
+    onRestoreBackup: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val strings = FolioStrings.current
-    var pendingRestore by remember { mutableStateOf<WorkspaceBackupData?>(null) }
-    var isProcessing by remember { mutableStateOf(false) }
-    var authEmail by remember { mutableStateOf("") }
-    var authPassword by remember { mutableStateOf("") }
-
-    val customTemplateCount = remember(uiState.allNoteTemplates) {
-        uiState.allNoteTemplates.count { !it.isBuiltIn }
-    }
-
-    // Zero-permission SAF Export Full Backup (.json)
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isProcessing = true
-            try {
-                val jsonPayload = onBuildBackupJson()
-                val written = withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(jsonPayload.toByteArray(Charsets.UTF_8))
-                        stream.flush()
-                        true
-                    } ?: false
-                }
-                if (written) {
-                    onShowMessage("Backup exported successfully")
-                } else {
-                    onShowMessage("Could not write backup file")
-                }
-            } catch (e: Exception) {
-                onShowMessage("Backup export failed: ${e.message ?: "unexpected error"}")
-            } finally {
-                isProcessing = false
-            }
-        }
-    }
-
-    // Zero-permission SAF Import Backup (.json)
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            isProcessing = true
-            try {
-                val rawText = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                        it.readText()
-                    }
-                }
-                if (rawText == null) {
-                    onShowMessage("Could not read selected file")
-                } else {
-                    when (val parsed = WorkspaceBackupManager.parseAndValidate(rawText)) {
-                        is BackupParseResult.Success -> pendingRestore = parsed.data
-                        is BackupParseResult.Error -> onShowMessage(parsed.message)
-                    }
-                }
-            } catch (e: Exception) {
-                onShowMessage("Import failed: ${e.message ?: "unable to read file"}")
-            } finally {
-                isProcessing = false
-            }
-        }
-    }
+    val backupState = uiState.autoBackup
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -248,7 +143,7 @@ fun SettingsDialog(
                     }
                 }
 
-                // Language Selector (EN / FR / AR with RTL)
+                // App Language Selector (EN / FR / AR with RTL)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -326,294 +221,237 @@ fun SettingsDialog(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // Supabase Cloud Sync & Account Section (Offline-First)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_supabase_section")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Voice Input Language Selector (ar-MA / fr-FR / en-US)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = when (uiState.syncStatus) {
-                                        CloudSyncStatus.SYNCED -> Icons.Outlined.CloudDone
-                                        CloudSyncStatus.SYNCING -> Icons.Outlined.CloudSync
-                                        CloudSyncStatus.OFFLINE -> Icons.Outlined.CloudOff
-                                        else -> Icons.Outlined.Cloud
-                                    },
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = strings.cloudSyncTitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            SyncStatusPill(status = uiState.syncStatus)
-                        }
-
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
-                            text = strings.cloudSyncDesc,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = strings.voiceInputLanguageLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
 
-                        if (!uiState.isSupabaseConfigured) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceInputLanguage.entries.forEach { voiceLang ->
+                            val isSelected = uiState.voiceInputLanguage == voiceLang
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = strings.supabaseNotConfiguredHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        } else if (uiState.supabaseSession == null) {
-                            OutlinedTextField(
-                                value = authEmail,
-                                onValueChange = {
-                                    authEmail = it
-                                    if (uiState.authErrorMessage != null) onClearAuthError()
+                                onClick = { onSelectVoiceInputLanguage(voiceLang) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                 },
-                                label = { Text(strings.emailLabel) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_auth_email")
-                            )
-
-                            OutlinedTextField(
-                                value = authPassword,
-                                onValueChange = {
-                                    authPassword = it
-                                    if (uiState.authErrorMessage != null) onClearAuthError()
-                                },
-                                label = { Text(strings.passwordLabel) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_auth_password")
-                            )
-
-                            uiState.authErrorMessage?.let { err ->
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { onSignInSupabase(authEmail, authPassword) },
-                                    enabled = !uiState.isAuthBusy,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("settings_sign_in_button")
-                                ) {
-                                    if (uiState.isAuthBusy) {
-                                        CircularProgressIndicator(
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        Text(strings.signIn)
+                                        MaterialTheme.colorScheme.outlineVariant
                                     }
-                                }
-                                OutlinedButton(
-                                    onClick = { onSignUpSupabase(authEmail, authPassword) },
-                                    enabled = !uiState.isAuthBusy,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("settings_sign_up_button")
-                                ) {
-                                    Text(strings.signUp)
-                                }
-                            }
-                        } else {
-                            // Signed in to Supabase
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth()
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("settings_voice_lang_${voiceLang.localeTag.lowercase().replace('-', '_')}")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
                                 ) {
                                     Text(
-                                        text = strings.signedInAs,
+                                        text = voiceLang.nativeLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = voiceLang.localeTag,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
-                                    Text(
-                                        text = uiState.supabaseSession.email,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = onSyncNow,
-                                    enabled = uiState.syncStatus != CloudSyncStatus.SYNCING,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("settings_sync_now_button")
-                                ) {
-                                    Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.syncNow)
-                                }
-                                OutlinedButton(
-                                    onClick = onSignOutSupabase,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("settings_sign_out_button")
-                                ) {
-                                    Icon(Icons.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(strings.signOut)
                                 }
                             }
                         }
                     }
                 }
 
-                // Local Workspace Snapshot
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Automatic Backup Section (Folder, Last backup time, Errors, Change folder, Restore)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_auto_backup_section")
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Text(
+                            text = strings.autoBackupTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        // Folder row
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Storage,
+                                imageVector = Icons.Outlined.FolderOpen,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = strings.localWorkspaceStorage,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.autoBackupFolderLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = backupState.folderDisplayName ?: strings.autoBackupFolderNotSelected,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("settings_backup_folder_text")
+                                )
+                            }
                         }
+
+                        // Last backup time row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.autoBackupLastBackupLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = backupState.lastBackupAtMillis?.let {
+                                        formatBackupTimestamp(context, it)
+                                    } ?: strings.autoBackupNever,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("settings_backup_last_time_text")
+                                )
+                            }
+                        }
+
+                        // Error display (if any)
+                        backupState.lastError?.let { errorMsg ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_backup_error_box")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ErrorOutline,
+                                        contentDescription = strings.autoBackupErrorLabel,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = errorMsg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        // Action Buttons: Change folder & Restore
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SettingsStatPill(strings.notes, uiState.allNotes.size, Modifier.weight(1f))
-                            SettingsStatPill(strings.tasks, uiState.allTasks.size, Modifier.weight(1f))
-                            SettingsStatPill(strings.mapsShort, uiState.mindMapBoards.size, Modifier.weight(1f))
-                            SettingsStatPill(strings.templates, customTemplateCount, Modifier.weight(1f))
+                            Button(
+                                onClick = onChangeBackupFolder,
+                                enabled = !backupState.isWorking,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_change_backup_folder_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.autoBackupChangeFolder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onRestoreBackup,
+                                enabled = !backupState.isWorking,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("settings_restore_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Restore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.autoBackupRestore)
+                            }
                         }
-                    }
-                }
-
-                // JSON Backup & Restore Section
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.fullBackupRestore,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = strings.backupRestoreDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Button(
-                        onClick = {
-                            exportBackupLauncher.launch(WorkspaceBackupManager.suggestedFilename())
-                        },
-                        enabled = !isProcessing,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("settings_export_backup_button")
-                    ) {
-                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.exportFullBackup)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        enabled = !isProcessing,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("settings_import_backup_button")
-                    ) {
-                        Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.importBackup)
                     }
                 }
 
@@ -750,185 +588,6 @@ fun SettingsDialog(
                     )
                 }
             }
-        }
-    }
-
-    // Confirmation dialog for Import Backup: Replace vs Merge
-    pendingRestore?.let { backup ->
-        AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text(strings.importWorkspaceBackup) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.validBackupDetected,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("• ${backup.notes.size} ${strings.notes}", style = MaterialTheme.typography.bodySmall)
-                            Text("• ${backup.tasks.size} ${strings.tasks}", style = MaterialTheme.typography.bodySmall)
-                            Text("• ${backup.mindMapBoards.size} ${strings.mindMaps}", style = MaterialTheme.typography.bodySmall)
-                            Text("• ${backup.customTemplates.size} ${strings.templates}", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Text(
-                        text = strings.chooseBackupApply,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            onRestoreBackup(backup, BackupRestoreMode.MERGE)
-                            pendingRestore = null
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("backup_confirm_merge_button")
-                    ) {
-                        Icon(Icons.Outlined.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.mergeWithCurrent)
-                    }
-                    Button(
-                        onClick = {
-                            onRestoreBackup(backup, BackupRestoreMode.REPLACE)
-                            pendingRestore = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("backup_confirm_replace_button")
-                    ) {
-                        Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.replaceCurrentData)
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) {
-                    Text(strings.cancel)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun SyncStatusPill(
-    status: CloudSyncStatus,
-    modifier: Modifier = Modifier
-) {
-    val strings = FolioStrings.current
-    val (label, dotColor, containerColor, textColor) = when (status) {
-        CloudSyncStatus.LOCAL_ONLY -> Quad(
-            strings.syncStatusLocalOnly,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        CloudSyncStatus.SYNCING -> Quad(
-            strings.syncStatusSyncing,
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        CloudSyncStatus.SYNCED -> Quad(
-            strings.syncStatusSynced,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
-        )
-        CloudSyncStatus.OFFLINE -> Quad(
-            strings.syncStatusOffline,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer
-        )
-        CloudSyncStatus.ERROR -> Quad(
-            strings.syncStatusError,
-            MaterialTheme.colorScheme.error,
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
-        )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = textColor,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
-
-@Composable
-private fun SettingsStatPill(
-    label: String,
-    count: Int,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = count.toString(),
-                fontFamily = MonoFontFamily,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

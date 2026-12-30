@@ -20,11 +20,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.backup.AutoBackupManager
 import com.example.data.local.FolioDatabase
 import com.example.data.repository.FolioRepository
 import com.example.data.repository.ThemePreferencesRepository
-import com.example.data.supabase.SupabaseClient
-import com.example.data.supabase.SupabaseSyncService
 import com.example.reminders.ReminderScheduler
 import com.example.security.AppLockManager
 import com.example.security.AppLockSession
@@ -37,11 +36,15 @@ import com.example.ui.i18n.stringsForLanguage
 import com.example.ui.theme.FolioTheme
 import com.example.util.CalendarDate
 import com.example.widget.TodaysTasksWidgetProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val backgroundAutoBackupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 class MainActivity : FragmentActivity() {
     private val widgetNewTaskEvent = MutableStateFlow(0L)
@@ -97,6 +100,24 @@ class MainActivity : FragmentActivity() {
             AppLockSession.isUnlockedInProcess
         ) {
             AppLockSession.markBackgrounded()
+        }
+        if (!isChangingConfigurations) {
+            val appCtx = applicationContext
+            backgroundAutoBackupScope.launch {
+                val db = FolioDatabase.getInstance(appCtx)
+                val repo = FolioRepository(
+                    noteDao = db.noteDao(),
+                    taskDao = db.taskDao(),
+                    mindMapDao = db.mindMapDao(),
+                    noteTemplateDao = db.noteTemplateDao()
+                )
+                val prefs = ThemePreferencesRepository(appCtx)
+                AutoBackupManager.backupIfConfigured(
+                    context = appCtx,
+                    repository = repo,
+                    preferences = prefs
+                )
+            }
         }
     }
 
@@ -188,17 +209,10 @@ class MainActivity : FragmentActivity() {
             mindMapDao = database.mindMapDao(),
             noteTemplateDao = database.noteTemplateDao()
         )
-        val supabaseClient = SupabaseClient()
-        val supabaseSyncService = SupabaseSyncService(
-            context = applicationContext,
-            supabaseClient = supabaseClient,
-            repository = repository
-        )
         val viewModelFactory = FolioViewModel.provideFactory(
+            appContext = applicationContext,
             repository = repository,
-            themePreferences = themePreferences,
-            supabaseClient = supabaseClient,
-            supabaseSyncService = supabaseSyncService
+            themePreferences = themePreferences
         )
 
         setContent {

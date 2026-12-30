@@ -56,6 +56,9 @@ object WorkspaceBackupManager {
                 put("focusWorkMinutes", backup.preferences.focusWorkMinutes.coerceIn(1, 120))
                 put("focusBreakMinutes", backup.preferences.focusBreakMinutes.coerceIn(1, 60))
                 put("languageCode", backup.preferences.languageCode.ifBlank { "en" })
+                if (!backup.preferences.voiceInputLanguageTag.isNullOrBlank()) {
+                    put("voiceInputLanguageTag", backup.preferences.voiceInputLanguageTag)
+                }
             })
             put("notes", JSONArray().apply {
                 backup.notes.forEach { put(encodeNote(it)) }
@@ -101,7 +104,8 @@ object WorkspaceBackupManager {
                 } else null,
                 focusWorkMinutes = (prefsObj?.optInt("focusWorkMinutes", 25) ?: 25).coerceIn(1, 120),
                 focusBreakMinutes = (prefsObj?.optInt("focusBreakMinutes", 5) ?: 5).coerceIn(1, 60),
-                languageCode = prefsObj?.optString("languageCode", "en")?.ifBlank { "en" } ?: "en"
+                languageCode = prefsObj?.optString("languageCode", "en")?.ifBlank { "en" } ?: "en",
+                voiceInputLanguageTag = prefsObj?.let { optNullableString(it, "voiceInputLanguageTag") }
             )
 
             val notes = parseArrayStrict(root, "notes") { decodeNote(it) }

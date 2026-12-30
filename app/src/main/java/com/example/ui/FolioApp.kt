@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -47,7 +50,6 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,8 +70,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,15 +89,15 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.WorkspaceSection
-import com.example.data.supabase.CloudSyncStatus
 import com.example.ui.brainstorming.BrainstormingScreen
 import com.example.ui.calendar.CalendarScreen
+import com.example.ui.components.AutoBackupFirstLaunchDialog
+import com.example.ui.components.AutoBackupRestoreDialog
 import com.example.ui.components.FocusMiniTimerPill
 import com.example.ui.components.FocusTimerDialog
 import com.example.ui.components.QuickCaptureDialog
 import com.example.ui.components.QuickCaptureMode
 import com.example.ui.components.SettingsDialog
-import com.example.ui.components.SyncStatusPill
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.FolioStrings
@@ -116,6 +121,23 @@ fun FolioApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var openRestoreAfterFolderPick by remember { mutableStateOf(false) }
+
+    val backupFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        val wantRestore = openRestoreAfterFolderPick
+        openRestoreAfterFolderPick = false
+        if (treeUri != null) {
+            viewModel.onAutoBackupFolderSelected(treeUri, openRestoreIfFound = wantRestore)
+        }
+    }
+
+    val launchBackupFolderPicker: (Boolean) -> Unit = { openRestore ->
+        openRestoreAfterFolderPick = openRestore
+        val initialUri = uiState.autoBackup.folderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        backupFolderPickerLauncher.launch(initialUri)
+    }
 
     LaunchedEffect(uiState.statusBannerMessage) {
         val message = uiState.statusBannerMessage
@@ -231,7 +253,7 @@ fun FolioApp(
         }
     }
 
-    // Rich Note Editor modal (with Templates & @ Backlinks)
+    // Rich Note Editor modal (with Templates, @ Backlinks & Voice Input)
     uiState.editingNote?.let { note ->
         NoteEditorDialog(
             initialNote = note,
@@ -239,6 +261,8 @@ fun FolioApp(
             templates = uiState.allNoteTemplates,
             linkableNotes = uiState.allNotes,
             linkableBoards = uiState.mindMapBoards,
+            voiceInputLanguage = uiState.voiceInputLanguage,
+            onSelectVoiceInputLanguage = viewModel::setVoiceInputLanguage,
             onDraftChange = viewModel::updateEditingNoteDraft,
             onSave = viewModel::saveNote,
             onDelete = viewModel::deleteNote,
@@ -255,6 +279,8 @@ fun FolioApp(
         TaskEditorDialog(
             initialTask = task,
             isExistingTask = uiState.allTasks.any { it.id == task.id },
+            voiceInputLanguage = uiState.voiceInputLanguage,
+            onSelectVoiceInputLanguage = viewModel::setVoiceInputLanguage,
             onDraftChange = viewModel::updateEditingTaskDraft,
             onSave = viewModel::saveTask,
             onDelete = viewModel::deleteTask,
@@ -299,7 +325,7 @@ fun FolioApp(
         )
     }
 
-    // Settings, Language, Supabase Cloud Sync & Full JSON Backup/Restore modal
+    // Settings, Language, Voice Input & Automatic Backup modal
     if (uiState.isSettingsOpen) {
         SettingsDialog(
             uiState = uiState,
@@ -307,16 +333,39 @@ fun FolioApp(
             onToggleTheme = { viewModel.toggleDarkMode(isDarkTheme) },
             onToggleAppLock = onToggleAppLock,
             onSelectLanguage = viewModel::setLanguage,
-            onSignInSupabase = viewModel::signInSupabase,
-            onSignUpSupabase = viewModel::signUpSupabase,
-            onSignOutSupabase = viewModel::signOutSupabase,
-            onSyncNow = { viewModel.syncWithSupabaseNow() },
-            onClearAuthError = viewModel::clearAuthError,
+            onSelectVoiceInputLanguage = viewModel::setVoiceInputLanguage,
             onUpdateFocusDurations = viewModel::updateFocusDurations,
-            onBuildBackupJson = viewModel::buildFullBackupJson,
-            onRestoreBackup = viewModel::restoreWorkspaceBackup,
-            onShowMessage = viewModel::showStatusMessage,
+            onChangeBackupFolder = { launchBackupFolderPicker(false) },
+            onRestoreBackup = {
+                if (uiState.autoBackup.folderUri.isNullOrBlank()) {
+                    launchBackupFolderPicker(true)
+                } else {
+                    viewModel.requestRestoreFromAutoBackupFolder()
+                }
+            },
             onDismiss = viewModel::closeSettings
+        )
+    }
+
+    // First-launch prompt to choose an automatic backup folder (SAF)
+    if (uiState.autoBackup.isLoaded &&
+        !uiState.autoBackup.isPrompted &&
+        uiState.autoBackup.folderUri.isNullOrBlank() &&
+        uiState.pendingAutoRestore == null
+    ) {
+        AutoBackupFirstLaunchDialog(
+            onChooseFolder = { launchBackupFolderPicker(false) },
+            onSkip = viewModel::dismissFirstLaunchBackupPrompt
+        )
+    }
+
+    // Restore confirmation dialog (fresh install or triggered from Settings)
+    uiState.pendingAutoRestore?.let { pending ->
+        AutoBackupRestoreDialog(
+            pending = pending,
+            onSelectFile = viewModel::selectAutoRestoreFile,
+            onConfirmRestore = viewModel::restoreWorkspaceBackup,
+            onDismiss = viewModel::dismissPendingAutoRestore
         )
     }
 }
@@ -381,23 +430,6 @@ private fun FolioMainScaffold(
                     }
                 },
                 actions = {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable {
-                                if (uiState.supabaseSession != null && uiState.isSupabaseConfigured) {
-                                    viewModel.syncWithSupabaseNow()
-                                } else {
-                                    viewModel.openSettings()
-                                }
-                            }
-                            .padding(horizontal = 2.dp)
-                            .testTag("topbar_sync_status"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SyncStatusPill(status = uiState.syncStatus)
-                    }
                     Surface(
                         onClick = openQuickCaptureDefault,
                         shape = RoundedCornerShape(10.dp),

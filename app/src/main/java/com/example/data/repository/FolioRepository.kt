@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.supabase.SupabaseSession
 import com.example.ui.i18n.AppLanguage
 import com.example.data.local.EntityMapper.toDomain
 import com.example.data.local.EntityMapper.toEntity
@@ -15,6 +14,7 @@ import com.example.data.local.MindMapDao
 import com.example.data.local.NoteDao
 import com.example.data.local.NoteTemplateDao
 import com.example.data.local.TaskDao
+import com.example.data.model.AutoBackupState
 import com.example.data.model.BackupRestoreMode
 import com.example.data.model.ChecklistItem
 import com.example.data.model.NoteColor
@@ -26,6 +26,7 @@ import com.example.data.model.TaskRepeat
 import com.example.data.model.UserPreferencesSnapshot
 import com.example.data.model.WorkspaceBackupData
 import com.example.util.CalendarDate
+import com.example.util.VoiceInputLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,12 +39,13 @@ class ThemePreferencesRepository(private val context: Context) {
     private val focusWorkMinutesKey = intPreferencesKey("focus_work_minutes")
     private val focusBreakMinutesKey = intPreferencesKey("focus_break_minutes")
     private val languageCodeKey = stringPreferencesKey("language_code")
-    private val supabaseUserIdKey = stringPreferencesKey("supabase_user_id")
-    private val supabaseEmailKey = stringPreferencesKey("supabase_email")
-    private val supabaseAccessTokenKey = stringPreferencesKey("supabase_access_token")
-    private val supabaseRefreshTokenKey = stringPreferencesKey("supabase_refresh_token")
-    private val supabaseLastSyncedAtKey = longPreferencesKey("supabase_last_synced_at")
+    private val voiceLanguageTagKey = stringPreferencesKey("voice_input_language_tag")
     private val appLockEnabledKey = booleanPreferencesKey("app_lock_enabled")
+    private val autoBackupFolderUriKey = stringPreferencesKey("auto_backup_folder_uri")
+    private val autoBackupFolderNameKey = stringPreferencesKey("auto_backup_folder_name")
+    private val autoBackupLastAtKey = longPreferencesKey("auto_backup_last_at")
+    private val autoBackupLastErrorKey = stringPreferencesKey("auto_backup_last_error")
+    private val autoBackupPromptedKey = booleanPreferencesKey("auto_backup_prompted")
 
     val isDarkMode: Flow<Boolean?> = context.folioPrefsDataStore.data.map { prefs ->
         prefs[darkModeKey]
@@ -53,28 +55,24 @@ class ThemePreferencesRepository(private val context: Context) {
         AppLanguage.fromCode(prefs[languageCodeKey])
     }
 
+    val voiceInputLanguage: Flow<VoiceInputLanguage> = context.folioPrefsDataStore.data.map { prefs ->
+        val appLang = AppLanguage.fromCode(prefs[languageCodeKey])
+        VoiceInputLanguage.resolve(prefs[voiceLanguageTagKey], appLang)
+    }
+
     val appLockEnabled: Flow<Boolean> = context.folioPrefsDataStore.data.map { prefs ->
         prefs[appLockEnabledKey] ?: false
     }
 
-    val supabaseSession: Flow<SupabaseSession?> = context.folioPrefsDataStore.data.map { prefs ->
-        val uid = prefs[supabaseUserIdKey]
-        val token = prefs[supabaseAccessTokenKey]
-        val email = prefs[supabaseEmailKey]
-        if (!uid.isNullOrBlank() && !token.isNullOrBlank() && !email.isNullOrBlank()) {
-            SupabaseSession(
-                userId = uid,
-                email = email,
-                accessToken = token,
-                refreshToken = prefs[supabaseRefreshTokenKey].orEmpty()
-            )
-        } else {
-            null
-        }
-    }
-
-    val lastSyncedAt: Flow<Long?> = context.folioPrefsDataStore.data.map { prefs ->
-        prefs[supabaseLastSyncedAtKey]
+    val autoBackupState: Flow<AutoBackupState> = context.folioPrefsDataStore.data.map { prefs ->
+        AutoBackupState(
+            folderUri = prefs[autoBackupFolderUriKey]?.takeIf { it.isNotBlank() },
+            folderDisplayName = prefs[autoBackupFolderNameKey]?.takeIf { it.isNotBlank() },
+            lastBackupAtMillis = prefs[autoBackupLastAtKey],
+            lastError = prefs[autoBackupLastErrorKey]?.takeIf { it.isNotBlank() },
+            isPrompted = prefs[autoBackupPromptedKey] ?: false,
+            isLoaded = true
+        )
     }
 
     val preferencesSnapshot: Flow<UserPreferencesSnapshot> = context.folioPrefsDataStore.data.map { prefs ->
@@ -82,11 +80,15 @@ class ThemePreferencesRepository(private val context: Context) {
             isDarkMode = prefs[darkModeKey],
             focusWorkMinutes = (prefs[focusWorkMinutesKey] ?: 25).coerceIn(1, 120),
             focusBreakMinutes = (prefs[focusBreakMinutesKey] ?: 5).coerceIn(1, 60),
-            languageCode = AppLanguage.fromCode(prefs[languageCodeKey]).code
+            languageCode = AppLanguage.fromCode(prefs[languageCodeKey]).code,
+            voiceInputLanguageTag = prefs[voiceLanguageTagKey]?.takeIf { it.isNotBlank() }
         )
     }
 
     suspend fun getSnapshotOnce(): UserPreferencesSnapshot = preferencesSnapshot.first()
+
+    suspend fun getAutoBackupFolderUriOnce(): String? =
+        context.folioPrefsDataStore.data.first()[autoBackupFolderUriKey]?.takeIf { it.isNotBlank() }
 
     suspend fun setDarkMode(isDark: Boolean) {
         context.folioPrefsDataStore.edit { prefs ->
@@ -100,25 +102,37 @@ class ThemePreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveSupabaseSession(session: SupabaseSession?) {
+    suspend fun setVoiceInputLanguage(voiceLanguage: VoiceInputLanguage) {
         context.folioPrefsDataStore.edit { prefs ->
-            if (session == null) {
-                prefs.remove(supabaseUserIdKey)
-                prefs.remove(supabaseEmailKey)
-                prefs.remove(supabaseAccessTokenKey)
-                prefs.remove(supabaseRefreshTokenKey)
-            } else {
-                prefs[supabaseUserIdKey] = session.userId
-                prefs[supabaseEmailKey] = session.email
-                prefs[supabaseAccessTokenKey] = session.accessToken
-                prefs[supabaseRefreshTokenKey] = session.refreshToken
-            }
+            prefs[voiceLanguageTagKey] = voiceLanguage.localeTag
         }
     }
 
-    suspend fun setLastSyncedAt(timestampMillis: Long) {
+    suspend fun setAutoBackupFolder(folderUri: String, displayName: String) {
         context.folioPrefsDataStore.edit { prefs ->
-            prefs[supabaseLastSyncedAtKey] = timestampMillis
+            prefs[autoBackupFolderUriKey] = folderUri
+            prefs[autoBackupFolderNameKey] = displayName
+            prefs[autoBackupPromptedKey] = true
+            prefs.remove(autoBackupLastErrorKey)
+        }
+    }
+
+    suspend fun markAutoBackupPrompted() {
+        context.folioPrefsDataStore.edit { prefs ->
+            prefs[autoBackupPromptedKey] = true
+        }
+    }
+
+    suspend fun recordAutoBackupSuccess(timestampMillis: Long) {
+        context.folioPrefsDataStore.edit { prefs ->
+            prefs[autoBackupLastAtKey] = timestampMillis
+            prefs.remove(autoBackupLastErrorKey)
+        }
+    }
+
+    suspend fun recordAutoBackupError(errorMessage: String) {
+        context.folioPrefsDataStore.edit { prefs ->
+            prefs[autoBackupLastErrorKey] = errorMessage
         }
     }
 
@@ -148,6 +162,10 @@ class ThemePreferencesRepository(private val context: Context) {
             prefs[focusWorkMinutesKey] = snapshot.focusWorkMinutes.coerceIn(1, 120)
             prefs[focusBreakMinutesKey] = snapshot.focusBreakMinutes.coerceIn(1, 60)
             prefs[languageCodeKey] = AppLanguage.fromCode(snapshot.languageCode).code
+            val voiceLang = VoiceInputLanguage.fromTag(snapshot.voiceInputLanguageTag)
+            if (voiceLang != null) {
+                prefs[voiceLanguageTagKey] = voiceLang.localeTag
+            }
         }
     }
 
@@ -768,7 +786,14 @@ class FolioRepository(
         return exportedNote
     }
 
-    // --- Stage 4: Full Workspace JSON Backup & Restore ---
+    // --- Full Workspace JSON Backup & Restore ---
+
+    suspend fun isDatabaseEmptyOnce(): Boolean {
+        return noteDao.getAllNotesOnce().isEmpty() &&
+            taskDao.getAllTasksOnce().isEmpty() &&
+            mindMapDao.getAllBoardsOnce().isEmpty() &&
+            noteTemplateDao.getAllTemplatesOnce().isEmpty()
+    }
 
     suspend fun buildFullBackupSnapshot(preferences: UserPreferencesSnapshot): WorkspaceBackupData {
         val notes = noteDao.getAllNotesOnce().map { it.toDomain() }
