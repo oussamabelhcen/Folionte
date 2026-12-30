@@ -239,6 +239,7 @@ fun FolioApp(
             templates = uiState.allNoteTemplates,
             linkableNotes = uiState.allNotes,
             linkableBoards = uiState.mindMapBoards,
+            onDraftChange = viewModel::updateEditingNoteDraft,
             onSave = viewModel::saveNote,
             onDelete = viewModel::deleteNote,
             onSaveAsTemplate = viewModel::saveNoteAsTemplate,
@@ -253,6 +254,8 @@ fun FolioApp(
     uiState.editingTask?.let { task ->
         TaskEditorDialog(
             initialTask = task,
+            isExistingTask = uiState.allTasks.any { it.id == task.id },
+            onDraftChange = viewModel::updateEditingTaskDraft,
             onSave = viewModel::saveTask,
             onDelete = viewModel::deleteTask,
             onOpenSourceNote = viewModel::openSourceNoteById,

@@ -511,6 +511,16 @@ class FolioViewModel(
         }
     }
 
+    fun updateEditingNoteDraft(draft: NoteRecord) {
+        navState.update { current ->
+            if (current.editingNote?.id == draft.id) {
+                current.copy(editingNote = draft)
+            } else {
+                current
+            }
+        }
+    }
+
     fun closeNoteEditor() {
         navState.update { it.copy(editingNote = null) }
     }
@@ -720,6 +730,16 @@ class FolioViewModel(
 
     fun openTaskEditor(task: TaskRecord) {
         navState.update { it.copy(editingTask = task, quickAddDate = null) }
+    }
+
+    fun updateEditingTaskDraft(draft: TaskRecord) {
+        navState.update { current ->
+            if (current.editingTask?.id == draft.id) {
+                current.copy(editingTask = draft)
+            } else {
+                current
+            }
+        }
     }
 
     fun closeTaskEditor() {

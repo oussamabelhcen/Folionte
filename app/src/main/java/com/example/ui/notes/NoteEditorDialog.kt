@@ -84,10 +84,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +113,7 @@ import com.example.data.model.NoteColor
 import com.example.data.model.NoteRecord
 import com.example.data.model.NoteTemplate
 import com.example.data.model.TaskPriority
+import com.example.security.SyncDialogSecureFlag
 import com.example.ui.components.FolioDatePickerDialog
 import com.example.ui.components.FolioTimePickerDialog
 import com.example.ui.components.FormattedNoteText
@@ -133,6 +137,7 @@ fun NoteEditorDialog(
     templates: List<NoteTemplate>,
     linkableNotes: List<NoteRecord>,
     linkableBoards: List<MindMapBoard>,
+    onDraftChange: (NoteRecord) -> Unit = {},
     onSave: (NoteRecord) -> Unit,
     onDelete: (String) -> Unit,
     onSaveAsTemplate: (String, NoteRecord) -> Unit,
@@ -147,7 +152,23 @@ fun NoteEditorDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var draft by remember(initialNote.id, initialNote.checklist) { mutableStateOf(initialNote) }
+    var draft by remember(initialNote.id) { mutableStateOf(initialNote) }
+    val latestDraft by rememberUpdatedState(draft)
+    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
+
+    LaunchedEffect(initialNote.checklist) {
+        if (initialNote.checklist != draft.checklist) {
+            draft = draft.copy(checklist = initialNote.checklist)
+        }
+    }
+    LaunchedEffect(draft) {
+        latestOnDraftChange(draft)
+    }
+    DisposableEffect(initialNote.id) {
+        onDispose {
+            latestOnDraftChange(latestDraft)
+        }
+    }
     var isPreviewMode by remember { mutableStateOf(false) }
     var newTagText by remember { mutableStateOf("") }
     var showFolderDialog by remember { mutableStateOf(false) }
@@ -280,6 +301,7 @@ fun NoteEditorDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        SyncDialogSecureFlag()
         BackHandler(onBack = saveAndClose)
 
         Surface(

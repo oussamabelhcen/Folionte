@@ -4,10 +4,31 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+
+val LocalAppLockEnabled = staticCompositionLocalOf { false }
+
+@Composable
+fun SyncDialogSecureFlag() {
+    val secure = LocalAppLockEnabled.current
+    val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+    LaunchedEffect(dialogWindow, secure) {
+        if (secure) {
+            dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+}
 
 /**
  * Process-scoped lock state so configuration changes (rotation, theme/language switch)

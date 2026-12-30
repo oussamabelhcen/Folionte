@@ -53,10 +53,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +72,7 @@ import com.example.data.model.SubtaskItem
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
 import com.example.data.model.TaskRepeat
+import com.example.security.SyncDialogSecureFlag
 import com.example.ui.components.FolioDatePickerDialog
 import com.example.ui.components.FolioTimePickerDialog
 import com.example.ui.i18n.FolioStrings
@@ -84,12 +88,25 @@ private enum class TaskVoiceTarget { TITLE, DESCRIPTION }
 @Composable
 fun TaskEditorDialog(
     initialTask: TaskRecord,
+    isExistingTask: Boolean = initialTask.title.isNotBlank(),
+    onDraftChange: (TaskRecord) -> Unit = {},
     onSave: (TaskRecord) -> Unit,
     onDelete: (String) -> Unit,
     onOpenSourceNote: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var draft by remember(initialTask.id) { mutableStateOf(initialTask) }
+    val latestDraft by rememberUpdatedState(draft)
+    val latestOnDraftChange by rememberUpdatedState(onDraftChange)
+
+    LaunchedEffect(draft) {
+        latestOnDraftChange(draft)
+    }
+    DisposableEffect(initialTask.id) {
+        onDispose {
+            latestOnDraftChange(latestDraft)
+        }
+    }
     var newSubtaskTitle by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -128,6 +145,7 @@ fun TaskEditorDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        SyncDialogSecureFlag()
         BackHandler(onBack = onDismiss)
 
         Surface(
@@ -160,13 +178,13 @@ fun TaskEditorDialog(
                             )
                         }
                         Text(
-                            text = if (initialTask.title.isBlank()) "New Task" else "Edit Task",
+                            text = if (!isExistingTask) "New Task" else "Edit Task",
                             style = MaterialTheme.typography.titleLarge
                         )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (initialTask.title.isNotBlank()) {
+                        if (isExistingTask) {
                             IconButton(
                                 onClick = { onDelete(draft.id) },
                                 modifier = Modifier.testTag("task_editor_delete_button")
@@ -235,7 +253,7 @@ fun TaskEditorDialog(
                     }
 
                     // Completion toggle for existing task
-                    if (initialTask.title.isNotBlank()) {
+                    if (isExistingTask) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -646,6 +664,7 @@ fun QuickAddTaskDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
+            SyncDialogSecureFlag()
             Column {
                 Text("Add task", style = MaterialTheme.typography.titleLarge)
                 Text(

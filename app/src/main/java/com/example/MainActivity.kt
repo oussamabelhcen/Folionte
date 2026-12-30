@@ -5,12 +5,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -26,6 +28,7 @@ import com.example.data.supabase.SupabaseSyncService
 import com.example.reminders.ReminderScheduler
 import com.example.security.AppLockManager
 import com.example.security.AppLockSession
+import com.example.security.LocalAppLockEnabled
 import com.example.ui.FolioApp
 import com.example.ui.FolioViewModel
 import com.example.ui.components.AppLockScreen
@@ -38,10 +41,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val widgetNewTaskEvent = MutableStateFlow(0L)
     private val isAppLocked = MutableStateFlow(false)
+    private val isAppLockEnabledState = MutableStateFlow(false)
     private val lockErrorMessage = MutableStateFlow<String?>(null)
     private val lockPromptEpoch = MutableStateFlow(0L)
 
@@ -125,13 +130,23 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    private fun applyFlagSecure(enabled: Boolean) {
+        isAppLockEnabledState.value = enabled
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleWidgetLaunchIntent(intent)
 
-        // Evaluate initial lock state synchronously before rendering any private content
+        // Evaluate initial lock state and FLAG_SECURE synchronously before rendering any private content
         val initialLockEnabled = ThemePreferencesRepository.isAppLockEnabledSync(applicationContext)
+        applyFlagSecure(initialLockEnabled)
         if (initialLockEnabled && AppLockSession.shouldLockOnForeground(appLockEnabled = true)) {
             AppLockSession.markLocked()
             isAppLocked.value = true
@@ -160,6 +175,9 @@ class MainActivity : FragmentActivity() {
                     .edit()
                     .putBoolean(ThemePreferencesRepository.KEY_APP_LOCK_ENABLED, enabled)
                     .apply()
+                withContext(Dispatchers.Main) {
+                    applyFlagSecure(enabled)
+                }
                 TodaysTasksWidgetProvider.refreshAll(applicationContext)
             }
         }
@@ -188,6 +206,7 @@ class MainActivity : FragmentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val pendingWidgetNewTask by widgetNewTaskEvent.collectAsStateWithLifecycle()
             val locked by isAppLocked.collectAsStateWithLifecycle()
+            val appLockEnabled by isAppLockEnabledState.collectAsStateWithLifecycle()
             val lockError by lockErrorMessage.collectAsStateWithLifecycle()
             val promptEpoch by lockPromptEpoch.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
@@ -247,47 +266,50 @@ class MainActivity : FragmentActivity() {
                 )
             }
 
-            FolioTheme(
-                darkTheme = isDark,
-                language = uiState.language
-            ) {
-                if (locked) {
-                    AppLockScreen(
-                        errorMessage = lockError,
-                        onUnlockClick = { promptUnlock() }
-                    )
-                } else {
-                    FolioApp(
-                        uiState = uiState,
-                        isDarkTheme = isDark,
-                        viewModel = viewModel,
-                        onToggleAppLock = { wantEnabled ->
-                            val strings = stringsForLanguage(uiState.language)
-                            if (wantEnabled && !AppLockManager.canAuthenticate(this@MainActivity)) {
-                                viewModel.showStatusMessage(strings.appLockUnavailable)
-                            } else {
-                                isAuthPromptInFlight = true
-                                AppLockManager.authenticate(
-                                    activity = this@MainActivity,
-                                    title = strings.appLockTitle,
-                                    subtitle = strings.appLockVerifyToggleSubtitle,
-                                    onSuccess = {
-                                        isAuthPromptInFlight = false
-                                        if (wantEnabled) {
-                                            AppLockSession.markUnlocked()
-                                        } else {
-                                            isAppLocked.value = false
+            CompositionLocalProvider(LocalAppLockEnabled provides appLockEnabled) {
+                FolioTheme(
+                    darkTheme = isDark,
+                    language = uiState.language
+                ) {
+                    if (locked) {
+                        AppLockScreen(
+                            errorMessage = lockError,
+                            onUnlockClick = { promptUnlock() }
+                        )
+                    } else {
+                        FolioApp(
+                            uiState = uiState,
+                            isDarkTheme = isDark,
+                            viewModel = viewModel,
+                            onToggleAppLock = { wantEnabled ->
+                                val strings = stringsForLanguage(uiState.language)
+                                if (wantEnabled && !AppLockManager.canAuthenticate(this@MainActivity)) {
+                                    viewModel.showStatusMessage(strings.appLockUnavailable)
+                                } else {
+                                    isAuthPromptInFlight = true
+                                    AppLockManager.authenticate(
+                                        activity = this@MainActivity,
+                                        title = strings.appLockTitle,
+                                        subtitle = strings.appLockVerifyToggleSubtitle,
+                                        onSuccess = {
+                                            isAuthPromptInFlight = false
+                                            if (wantEnabled) {
+                                                AppLockSession.markUnlocked()
+                                            } else {
+                                                isAppLocked.value = false
+                                            }
+                                            applyFlagSecure(wantEnabled)
+                                            viewModel.setAppLockEnabled(wantEnabled)
+                                        },
+                                        onFailure = {
+                                            isAuthPromptInFlight = false
+                                            viewModel.showStatusMessage(strings.appLockAuthFailed)
                                         }
-                                        viewModel.setAppLockEnabled(wantEnabled)
-                                    },
-                                    onFailure = {
-                                        isAuthPromptInFlight = false
-                                        viewModel.showStatusMessage(strings.appLockAuthFailed)
-                                    }
-                                )
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

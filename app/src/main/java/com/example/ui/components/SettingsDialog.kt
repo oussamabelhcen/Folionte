@@ -81,6 +81,7 @@ import com.example.data.model.BackupParseResult
 import com.example.data.model.BackupRestoreMode
 import com.example.data.model.WorkspaceBackupData
 import com.example.data.supabase.CloudSyncStatus
+import com.example.security.SyncDialogSecureFlag
 import com.example.ui.FolioUiState
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.FolioStrings
@@ -181,6 +182,7 @@ fun SettingsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        SyncDialogSecureFlag()
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,

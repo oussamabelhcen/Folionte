@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.FocusPhase
 import com.example.data.model.FocusTimerState
+import com.example.security.SyncDialogSecureFlag
 import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.MonoFontFamily
 
@@ -114,6 +115,7 @@ fun FocusTimerDialog(
         onDismissRequest = onMinimize,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        SyncDialogSecureFlag()
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,

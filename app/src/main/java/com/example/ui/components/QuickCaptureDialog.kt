@@ -59,6 +59,7 @@ import com.example.data.model.NoteRecord
 import com.example.data.model.NoteTemplate
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
+import com.example.security.SyncDialogSecureFlag
 import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
@@ -108,6 +109,7 @@ fun QuickCaptureDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        SyncDialogSecureFlag()
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
