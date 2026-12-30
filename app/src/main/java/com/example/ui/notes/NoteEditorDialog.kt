@@ -1,6 +1,9 @@
 package com.example.ui.notes
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -43,14 +46,18 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Title
@@ -70,6 +77,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,11 +87,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -105,6 +116,12 @@ import com.example.ui.components.FormattedNoteText
 import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
+import com.example.util.NotePdfExporter
+import com.example.util.VoiceInputHelper
+import com.example.util.rememberVoiceInputLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val TRAILING_MENTION_REGEX = Regex("(?:^|\\s)@([^\\s@]*)$")
 
@@ -141,7 +158,12 @@ fun NoteEditorDialog(
     var showManualLinkPicker by remember { mutableStateOf(false) }
     var manualLinkQuery by remember { mutableStateOf("") }
     var syncDialogItem by remember { mutableStateOf<ChecklistItem?>(null) }
+    var showPdfMenu by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val strings = FolioStrings.current
     val extras = FolioThemeExtras.colors
     val animatedBg by animateColorAsState(
@@ -152,6 +174,48 @@ fun NoteEditorDialog(
     val cleanedDraft: () -> NoteRecord = {
         draft.copy(checklist = draft.checklist.filter { it.text.isNotBlank() || it.linkedTaskId != null })
     }
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isExportingPdf = true
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        NotePdfExporter.exportToStream(
+                            context = context,
+                            note = cleanedDraft(),
+                            language = strings.language,
+                            outputStream = stream
+                        )
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+            }
+            isExportingPdf = false
+            snackbarHostState.showSnackbar(
+                if (ok) strings.exportPdfSuccess else strings.exportPdfFailed
+            )
+        }
+    }
+
+    val launchVoiceInput = rememberVoiceInputLauncher(
+        strings = strings,
+        onTextRecognized = { spoken ->
+            isPreviewMode = false
+            draft = draft.copy(
+                content = VoiceInputHelper.appendSpokenText(draft.content, spoken)
+            )
+        },
+        onUnavailable = {
+            scope.launch { snackbarHostState.showSnackbar(strings.voiceInputUnavailable) }
+        },
+        onNoMatch = {
+            scope.launch { snackbarHostState.showSnackbar(strings.voiceInputNoMatch) }
+        }
+    )
 
     val saveAndClose = {
         onSave(cleanedDraft())
@@ -224,6 +288,7 @@ fun NoteEditorDialog(
                 .background(animatedBg),
             color = animatedBg
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -249,6 +314,76 @@ fun NoteEditorDialog(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(
+                                onClick = { showPdfMenu = true },
+                                enabled = !isExportingPdf,
+                                modifier = Modifier.testTag("note_editor_export_pdf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PictureAsPdf,
+                                    contentDescription = strings.exportPdf,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showPdfMenu,
+                                onDismissRequest = { showPdfMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.savePdf) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showPdfMenu = false
+                                        savePdfLauncher.launch(NotePdfExporter.suggestedFilename(cleanedDraft()))
+                                    },
+                                    modifier = Modifier.testTag("note_editor_save_pdf_item")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.sharePdf) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showPdfMenu = false
+                                        scope.launch {
+                                            isExportingPdf = true
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val snapshot = cleanedDraft()
+                                                    val uri = NotePdfExporter.exportToShareableUri(
+                                                        context = context,
+                                                        note = snapshot,
+                                                        language = strings.language
+                                                    )
+                                                    NotePdfExporter.buildShareIntent(context, uri, snapshot, strings)
+                                                }
+                                            }
+                                            isExportingPdf = false
+                                            result.onSuccess { shareIntent ->
+                                                runCatching { context.startActivity(shareIntent) }
+                                                    .onFailure {
+                                                        snackbarHostState.showSnackbar(strings.exportPdfFailed)
+                                                    }
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar(strings.exportPdfFailed)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("note_editor_share_pdf_item")
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { showSaveTemplateDialog = true },
                             modifier = Modifier.testTag("note_editor_save_template_button")
@@ -572,6 +707,19 @@ fun NoteEditorDialog(
                                 )
                             },
                             modifier = Modifier.testTag("note_editor_link_item_button")
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = launchVoiceInput,
+                            label = { Text(strings.voiceInput) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = strings.voiceInput,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("note_editor_voice_button")
                         )
                         FilterChip(
                             selected = isPreviewMode,
@@ -964,6 +1112,15 @@ fun NoteEditorDialog(
                         }
                     }
                 }
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 64.dp)
+            )
             }
         }
     }

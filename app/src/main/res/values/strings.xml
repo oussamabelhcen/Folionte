@@ -20,4 +20,6 @@
     <string name="theme_dark">Dark mode</string>
     <string name="open_navigation">Open navigation</string>
     <string name="toggle_theme">Toggle color theme</string>
+    <string name="widget_todays_tasks_label">Today\'s Tasks</string>
+    <string name="widget_todays_tasks_description">Shows today\'s and overdue incomplete tasks</string>
 </resources>

@@ -110,7 +110,8 @@ import kotlinx.coroutines.launch
 fun FolioApp(
     uiState: FolioUiState,
     isDarkTheme: Boolean,
-    viewModel: FolioViewModel
+    viewModel: FolioViewModel,
+    onToggleAppLock: (Boolean) -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -301,6 +302,7 @@ fun FolioApp(
             uiState = uiState,
             isDarkTheme = isDarkTheme,
             onToggleTheme = { viewModel.toggleDarkMode(isDarkTheme) },
+            onToggleAppLock = onToggleAppLock,
             onSelectLanguage = viewModel::setLanguage,
             onSignInSupabase = viewModel::signInSupabase,
             onSignUpSupabase = viewModel::signUpSupabase,

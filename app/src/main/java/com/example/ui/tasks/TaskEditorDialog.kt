@@ -2,6 +2,7 @@ package com.example.ui.tasks
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Add
@@ -45,6 +47,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,11 @@ import com.example.ui.components.FolioTimePickerDialog
 import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
+import com.example.util.VoiceInputHelper
+import com.example.util.rememberVoiceInputLauncher
+import kotlinx.coroutines.launch
+
+private enum class TaskVoiceTarget { TITLE, DESCRIPTION }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,10 +93,33 @@ fun TaskEditorDialog(
     var newSubtaskTitle by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var voiceTarget by remember { mutableStateOf(TaskVoiceTarget.TITLE) }
 
     val strings = FolioStrings.current
     val extras = FolioThemeExtras.colors
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val suggestedCategories = listOf("General", "Work", "Personal", "Design", "Health")
+
+    val launchVoiceInput = rememberVoiceInputLauncher(
+        strings = strings,
+        onTextRecognized = { spoken ->
+            draft = when (voiceTarget) {
+                TaskVoiceTarget.TITLE -> draft.copy(
+                    title = VoiceInputHelper.appendSpokenText(draft.title, spoken)
+                )
+                TaskVoiceTarget.DESCRIPTION -> draft.copy(
+                    description = VoiceInputHelper.appendSpokenText(draft.description, spoken)
+                )
+            }
+        },
+        onUnavailable = {
+            scope.launch { snackbarHostState.showSnackbar(strings.voiceInputUnavailable) }
+        },
+        onNoMatch = {
+            scope.launch { snackbarHostState.showSnackbar(strings.voiceInputNoMatch) }
+        }
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -101,6 +134,7 @@ fun TaskEditorDialog(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -222,6 +256,21 @@ fun TaskEditorDialog(
                         onValueChange = { draft = draft.copy(title = it) },
                         label = { Text("Task title") },
                         placeholder = { Text("e.g. Finalize Q2 roadmap deck") },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    voiceTarget = TaskVoiceTarget.TITLE
+                                    launchVoiceInput()
+                                },
+                                modifier = Modifier.testTag("task_editor_title_voice_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = strings.voiceInput,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -234,6 +283,21 @@ fun TaskEditorDialog(
                         onValueChange = { draft = draft.copy(description = it) },
                         label = { Text("Description") },
                         placeholder = { Text("Add context, notes, or acceptance criteria…") },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    voiceTarget = TaskVoiceTarget.DESCRIPTION
+                                    launchVoiceInput()
+                                },
+                                modifier = Modifier.testTag("task_editor_description_voice_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = strings.voiceInput,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        },
                         minLines = 3,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -520,6 +584,15 @@ fun TaskEditorDialog(
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 16.dp)
+            )
             }
         }
     }

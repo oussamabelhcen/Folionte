@@ -51,6 +51,7 @@ data class FolioUiState(
     val activeSection: WorkspaceSection = WorkspaceSection.DASHBOARD,
     val isDarkMode: Boolean? = null,
     val language: AppLanguage = AppLanguage.EN,
+    val isAppLockEnabled: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
     val supabaseSession: SupabaseSession? = null,
     val syncStatus: CloudSyncStatus = CloudSyncStatus.LOCAL_ONLY,
@@ -224,12 +225,20 @@ class FolioViewModel(
         notes to (FolioRepository.BUILT_IN_TEMPLATES + customTemplates)
     }
 
+    private data class CloudAndPrefsBundle(
+        val prefs: com.example.data.model.UserPreferencesSnapshot,
+        val session: SupabaseSession?,
+        val lastSynced: Long?,
+        val appLockEnabled: Boolean
+    )
+
     private val cloudAndPrefs = combine(
         themePreferences.preferencesSnapshot,
         themePreferences.supabaseSession,
-        themePreferences.lastSyncedAt
-    ) { prefs, session, lastSynced ->
-        Triple(prefs, session, lastSynced)
+        themePreferences.lastSyncedAt,
+        themePreferences.appLockEnabled
+    ) { prefs, session, lastSynced, appLockEnabled ->
+        CloudAndPrefsBundle(prefs, session, lastSynced, appLockEnabled)
     }
 
     private val mergedMindMapBoards = combine(
@@ -256,7 +265,10 @@ class FolioViewModel(
         mergedMindMapBoards,
         cloudAndPrefs,
         navState
-    ) { (notes, templates), tasks, boards, (prefs, session, lastSynced), local ->
+    ) { (notes, templates), tasks, boards, bundle, local ->
+        val prefs = bundle.prefs
+        val session = bundle.session
+        val lastSynced = bundle.lastSynced
         val liveLinkedTask = local.focusTimer.linkedTaskId?.let { id -> tasks.find { it.id == id } }
         val syncedFocusTimer = if (liveLinkedTask != null) {
             local.focusTimer.copy(
@@ -277,6 +289,7 @@ class FolioViewModel(
             activeSection = local.activeSection,
             isDarkMode = prefs.isDarkMode,
             language = AppLanguage.fromCode(prefs.languageCode),
+            isAppLockEnabled = bundle.appLockEnabled,
             isSupabaseConfigured = supabaseClient.isConfigured,
             supabaseSession = session,
             syncStatus = resolvedSyncStatus,
@@ -324,6 +337,12 @@ class FolioViewModel(
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch {
             themePreferences.setLanguage(language)
+        }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            themePreferences.setAppLockEnabled(enabled)
         }
     }
 

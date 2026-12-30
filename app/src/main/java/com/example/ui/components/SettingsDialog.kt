@@ -94,6 +94,7 @@ fun SettingsDialog(
     uiState: FolioUiState,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onToggleAppLock: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSignInSupabase: (email: String, password: String) -> Unit,
     onSignUpSupabase: (email: String, password: String) -> Unit,
@@ -667,6 +668,46 @@ fun SettingsDialog(
                                 (uiState.focusTimer.breakMinutes + 1).coerceAtMost(60)
                             )
                         }
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // App Lock Toggle Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = strings.appLockTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = strings.appLockDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = uiState.isAppLockEnabled,
+                        onCheckedChange = { onToggleAppLock(it) },
+                        modifier = Modifier.testTag("settings_app_lock_switch")
                     )
                 }
 

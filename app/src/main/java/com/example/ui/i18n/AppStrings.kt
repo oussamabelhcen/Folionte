@@ -210,7 +210,36 @@ data class AppStrings(
     val emailLabel: String,
     val passwordLabel: String,
     val signedInAs: String,
-    val supabaseNotConfiguredHint: String
+    val supabaseNotConfiguredHint: String,
+    // Home Screen Widget
+    val widgetTitle: String,
+    val widgetEmpty: String,
+    val widgetAddTaskDesc: String,
+    val widgetLockedTitle: String,
+    val widgetLockedSubtitle: String,
+    // App Lock & Private Notifications
+    val appLockTitle: String,
+    val appLockDesc: String,
+    val appLockUnavailable: String,
+    val appLockPromptTitle: String,
+    val appLockPromptSubtitle: String,
+    val appLockVerifyToggleSubtitle: String,
+    val appLockUnlockButton: String,
+    val appLockAuthFailed: String,
+    val notificationLockedTitle: String,
+    val notificationLockedBody: String,
+    // Note PDF Export
+    val exportPdf: String,
+    val savePdf: String,
+    val sharePdf: String,
+    val exportPdfSuccess: String,
+    val exportPdfFailed: String,
+    val pdfPageLabel: String,
+    // Voice Input
+    val voiceInput: String,
+    val voiceInputPrompt: String,
+    val voiceInputUnavailable: String,
+    val voiceInputNoMatch: String
 ) {
     fun filterLabel(filter: TaskFilter): String = when (filter) {
         TaskFilter.ALL -> filterAll
@@ -262,6 +291,18 @@ data class AppStrings(
             -1L -> yesterday
             else -> formatShortDate(CalendarDate.fromEpochDay(epochDay))
         }
+    }
+
+    fun formatWidgetHiddenTaskCount(count: Int): String = when (language) {
+        AppLanguage.EN -> if (count == 1) "1 task due today or overdue" else "$count tasks due today or overdue"
+        AppLanguage.FR -> if (count == 1) "1 tâche du jour ou en retard" else "$count tâches du jour ou en retard"
+        AppLanguage.AR -> if (count == 1) "مهمة واحدة لليوم أو متأخرة" else "$count مهام لليوم أو متأخرة"
+    }
+
+    fun speechRecognitionLocaleTag(): String = when (language) {
+        AppLanguage.EN -> "en-US"
+        AppLanguage.FR -> "fr-FR"
+        AppLanguage.AR -> "ar"
     }
 }
 
@@ -443,7 +484,32 @@ val EnglishStrings = AppStrings(
     emailLabel = "Email",
     passwordLabel = "Password",
     signedInAs = "Signed in as",
-    supabaseNotConfiguredHint = "Running in safe Local-Only mode. Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets to enable cloud sync."
+    supabaseNotConfiguredHint = "Running in safe Local-Only mode. Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets to enable cloud sync.",
+    widgetTitle = "Today's Tasks",
+    widgetEmpty = "No tasks due today",
+    widgetAddTaskDesc = "Add task",
+    widgetLockedTitle = "Folio is locked",
+    widgetLockedSubtitle = "Unlock app to view tasks",
+    appLockTitle = "App Lock",
+    appLockDesc = "Require biometric or device PIN on launch and after 1 min in background. Hides task titles in widget and notifications.",
+    appLockUnavailable = "Set up a screen lock (PIN, pattern, or biometric) in Android Settings first.",
+    appLockPromptTitle = "Unlock Folio",
+    appLockPromptSubtitle = "Authenticate with biometrics or device PIN",
+    appLockVerifyToggleSubtitle = "Verify your identity to change App Lock",
+    appLockUnlockButton = "Unlock",
+    appLockAuthFailed = "Authentication was cancelled or failed",
+    notificationLockedTitle = "Task reminder",
+    notificationLockedBody = "Unlock Folio to view task details",
+    exportPdf = "Export PDF",
+    savePdf = "Save PDF",
+    sharePdf = "Share PDF",
+    exportPdfSuccess = "PDF saved successfully",
+    exportPdfFailed = "Could not export PDF",
+    pdfPageLabel = "Page",
+    voiceInput = "Voice input",
+    voiceInputPrompt = "Speak now…",
+    voiceInputUnavailable = "Speech recognition is not available on this device",
+    voiceInputNoMatch = "No speech detected"
 )
 
 val FrenchStrings = AppStrings(
@@ -624,7 +690,32 @@ val FrenchStrings = AppStrings(
     emailLabel = "E-mail",
     passwordLabel = "Mot de passe",
     signedInAs = "Connecté en tant que",
-    supabaseNotConfiguredHint = "Mode local sécurisé actif. Ajoutez SUPABASE_URL et SUPABASE_ANON_KEY dans AI Studio Secrets pour activer le cloud."
+    supabaseNotConfiguredHint = "Mode local sécurisé actif. Ajoutez SUPABASE_URL et SUPABASE_ANON_KEY dans AI Studio Secrets pour activer le cloud.",
+    widgetTitle = "Tâches du jour",
+    widgetEmpty = "Aucune tâche pour aujourd'hui",
+    widgetAddTaskDesc = "Ajouter une tâche",
+    widgetLockedTitle = "Folio est verrouillé",
+    widgetLockedSubtitle = "Déverrouillez l'app pour voir vos tâches",
+    appLockTitle = "Verrouillage de l'application",
+    appLockDesc = "Exiger la biométrie ou le code PIN au lancement et après 1 min en arrière-plan. Masque les titres dans le widget et les notifications.",
+    appLockUnavailable = "Configurez d'abord un verrouillage d'écran (PIN, schéma ou biométrie) dans les paramètres Android.",
+    appLockPromptTitle = "Déverrouiller Folio",
+    appLockPromptSubtitle = "Authentifiez-vous par biométrie ou code PIN",
+    appLockVerifyToggleSubtitle = "Vérifiez votre identité pour modifier le verrouillage",
+    appLockUnlockButton = "Déverrouiller",
+    appLockAuthFailed = "Authentification annulée ou échouée",
+    notificationLockedTitle = "Rappel de tâche",
+    notificationLockedBody = "Déverrouillez Folio pour voir les détails",
+    exportPdf = "Exporter en PDF",
+    savePdf = "Enregistrer le PDF",
+    sharePdf = "Partager le PDF",
+    exportPdfSuccess = "PDF enregistré avec succès",
+    exportPdfFailed = "Échec de l'exportation PDF",
+    pdfPageLabel = "Page",
+    voiceInput = "Saisie vocale",
+    voiceInputPrompt = "Parlez maintenant…",
+    voiceInputUnavailable = "La reconnaissance vocale n'est pas disponible sur cet appareil",
+    voiceInputNoMatch = "Aucune parole détectée"
 )
 
 val ArabicStrings = AppStrings(
@@ -805,7 +896,32 @@ val ArabicStrings = AppStrings(
     emailLabel = "البريد الإلكتروني",
     passwordLabel = "كلمة المرور",
     signedInAs = "مسجل الدخول باسم",
-    supabaseNotConfiguredHint = "يعمل التطبيق محلياً بأمان. أضف SUPABASE_URL و SUPABASE_ANON_KEY في إعدادات AI Studio Secrets لتفعيل المزامنة."
+    supabaseNotConfiguredHint = "يعمل التطبيق محلياً بأمان. أضف SUPABASE_URL و SUPABASE_ANON_KEY في إعدادات AI Studio Secrets لتفعيل المزامنة.",
+    widgetTitle = "مهام اليوم",
+    widgetEmpty = "لا توجد مهام لليوم",
+    widgetAddTaskDesc = "إضافة مهمة",
+    widgetLockedTitle = "تطبيق Folio مقفل",
+    widgetLockedSubtitle = "افتح القفل لعرض المهام",
+    appLockTitle = "قفل التطبيق",
+    appLockDesc = "يتطلب البصمة أو رمز PIN للجهاز عند الفتح وبعد دقيقة في الخلفية. يخفي عناوين المهام في الأداة والإشعارات.",
+    appLockUnavailable = "يرجى إعداد قفل الشاشة (رمز PIN أو نمط أو بصمة) في إعدادات Android أولاً.",
+    appLockPromptTitle = "فتح قفل Folio",
+    appLockPromptSubtitle = "تحقق باستخدام البصمة أو رمز PIN للجهاز",
+    appLockVerifyToggleSubtitle = "تحقق من هويتك لتغيير قفل التطبيق",
+    appLockUnlockButton = "فتح القفل",
+    appLockAuthFailed = "تم إلغاء التحقق أو فشل",
+    notificationLockedTitle = "تذكير بمهمة",
+    notificationLockedBody = "افتح قفل Folio لعرض تفاصيل المهمة",
+    exportPdf = "تصدير PDF",
+    savePdf = "حفظ ملف PDF",
+    sharePdf = "مشاركة ملف PDF",
+    exportPdfSuccess = "تم حفظ ملف PDF بنجاح",
+    exportPdfFailed = "تعذر تصدير ملف PDF",
+    pdfPageLabel = "صفحة",
+    voiceInput = "الإدخال الصوتي",
+    voiceInputPrompt = "تحدث الآن…",
+    voiceInputUnavailable = "التعرف على الصوت غير متوفر على هذا الجهاز",
+    voiceInputNoMatch = "لم يتم التقاط أي كلام"
 )
 
 fun stringsForLanguage(language: AppLanguage): AppStrings = when (language) {

@@ -20,6 +20,8 @@ import com.example.data.local.FolioDatabase
 import com.example.data.local.TaskEntity
 import com.example.data.repository.ThemePreferencesRepository
 import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.stringsForLanguage
+import com.example.widget.TodaysTasksWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -202,10 +204,14 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 ReminderScheduler.markFired(appContext, taskId)
 
+                val prefs = ThemePreferencesRepository(appContext)
                 val language = runCatching {
-                    ThemePreferencesRepository(appContext).language.first()
+                    prefs.language.first()
                 }.getOrDefault(AppLanguage.EN)
+                val isAppLockEnabled = ThemePreferencesRepository.isAppLockEnabledSync(appContext) ||
+                    runCatching { prefs.appLockEnabled.first() }.getOrDefault(false)
                 val copy = reminderCopyFor(language)
+                val strings = stringsForLanguage(language)
 
                 ensureNotificationChannel(appContext, copy)
 
@@ -227,12 +233,28 @@ class ReminderReceiver : BroadcastReceiver() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val taskTitle = rawTitle?.takeIf { it.isNotBlank() } ?: copy.fallbackTitle
+                val displayTitle = if (isAppLockEnabled) {
+                    strings.notificationLockedTitle
+                } else {
+                    rawTitle?.takeIf { it.isNotBlank() } ?: copy.fallbackTitle
+                }
+                val displayBody = if (isAppLockEnabled) {
+                    strings.notificationLockedBody
+                } else {
+                    copy.contentText
+                }
                 val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_notification_reminder)
-                    .setContentTitle(taskTitle)
-                    .setContentText(copy.contentText)
+                    .setContentTitle(displayTitle)
+                    .setContentText(displayBody)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVisibility(
+                        if (isAppLockEnabled) {
+                            NotificationCompat.VISIBILITY_PRIVATE
+                        } else {
+                            NotificationCompat.VISIBILITY_PUBLIC
+                        }
+                    )
                     .setAutoCancel(true)
                     .setContentIntent(contentPendingIntent)
                     .build()
@@ -309,6 +331,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val tasks = FolioDatabase.getInstance(appContext).taskDao().getAllTasksOnce()
                 ReminderScheduler.sync(appContext, tasks)
+                TodaysTasksWidgetProvider.refreshAll(appContext)
             } finally {
                 pendingResult.finish()
             }
@@ -320,7 +343,8 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIMEZONE_CHANGED,
-            Intent.ACTION_TIME_CHANGED
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_DATE_CHANGED
         )
     }
 }

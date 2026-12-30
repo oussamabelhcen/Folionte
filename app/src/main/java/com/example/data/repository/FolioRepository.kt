@@ -43,6 +43,7 @@ class ThemePreferencesRepository(private val context: Context) {
     private val supabaseAccessTokenKey = stringPreferencesKey("supabase_access_token")
     private val supabaseRefreshTokenKey = stringPreferencesKey("supabase_refresh_token")
     private val supabaseLastSyncedAtKey = longPreferencesKey("supabase_last_synced_at")
+    private val appLockEnabledKey = booleanPreferencesKey("app_lock_enabled")
 
     val isDarkMode: Flow<Boolean?> = context.folioPrefsDataStore.data.map { prefs ->
         prefs[darkModeKey]
@@ -50,6 +51,10 @@ class ThemePreferencesRepository(private val context: Context) {
 
     val language: Flow<AppLanguage> = context.folioPrefsDataStore.data.map { prefs ->
         AppLanguage.fromCode(prefs[languageCodeKey])
+    }
+
+    val appLockEnabled: Flow<Boolean> = context.folioPrefsDataStore.data.map { prefs ->
+        prefs[appLockEnabledKey] ?: false
     }
 
     val supabaseSession: Flow<SupabaseSession?> = context.folioPrefsDataStore.data.map { prefs ->
@@ -124,6 +129,17 @@ class ThemePreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(SECURITY_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_APP_LOCK_ENABLED, enabled)
+            .apply()
+        context.folioPrefsDataStore.edit { prefs ->
+            prefs[appLockEnabledKey] = enabled
+        }
+    }
+
     suspend fun applyPreferencesSnapshot(snapshot: UserPreferencesSnapshot) {
         context.folioPrefsDataStore.edit { prefs ->
             if (snapshot.isDarkMode != null) {
@@ -132,6 +148,17 @@ class ThemePreferencesRepository(private val context: Context) {
             prefs[focusWorkMinutesKey] = snapshot.focusWorkMinutes.coerceIn(1, 120)
             prefs[focusBreakMinutesKey] = snapshot.focusBreakMinutes.coerceIn(1, 60)
             prefs[languageCodeKey] = AppLanguage.fromCode(snapshot.languageCode).code
+        }
+    }
+
+    companion object {
+        const val SECURITY_PREFS_NAME = "folio_security_prefs"
+        const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+
+        fun isAppLockEnabledSync(context: Context): Boolean {
+            return context.applicationContext
+                .getSharedPreferences(SECURITY_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_APP_LOCK_ENABLED, false)
         }
     }
 }
