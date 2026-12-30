@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -62,8 +63,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.SubtaskItem
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
+import com.example.data.model.TaskRepeat
 import com.example.ui.components.FolioDatePickerDialog
 import com.example.ui.components.FolioTimePickerDialog
+import com.example.ui.i18n.FolioStrings
 import com.example.ui.theme.FolioThemeExtras
 import com.example.util.CalendarDate
 
@@ -81,6 +84,7 @@ fun TaskEditorDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
+    val strings = FolioStrings.current
     val extras = FolioThemeExtras.colors
     val suggestedCategories = listOf("General", "Work", "Personal", "Design", "Health")
 
@@ -250,12 +254,30 @@ fun TaskEditorDialog(
                         val today = CalendarDate.today().toEpochDay()
                         FilterChip(
                             selected = draft.dueDateEpochDay == today,
-                            onClick = { draft = draft.copy(dueDateEpochDay = today) },
+                            onClick = {
+                                draft = draft.copy(
+                                    dueDateEpochDay = today,
+                                    repeatAnchorDay = if (draft.repeat == TaskRepeat.MONTHLY) {
+                                        CalendarDate.fromEpochDay(today).day
+                                    } else {
+                                        null
+                                    }
+                                )
+                            },
                             label = { Text("Today") }
                         )
                         FilterChip(
                             selected = draft.dueDateEpochDay == today + 1,
-                            onClick = { draft = draft.copy(dueDateEpochDay = today + 1) },
+                            onClick = {
+                                draft = draft.copy(
+                                    dueDateEpochDay = today + 1,
+                                    repeatAnchorDay = if (draft.repeat == TaskRepeat.MONTHLY) {
+                                        CalendarDate.fromEpochDay(today + 1).day
+                                    } else {
+                                        null
+                                    }
+                                )
+                            },
                             label = { Text("Tomorrow") }
                         )
                         FilterChip(
@@ -284,6 +306,62 @@ fun TaskEditorDialog(
                                 Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
                             modifier = Modifier.testTag("task_editor_pick_time_chip")
+                        )
+                    }
+
+                    // Repeat section (requires a due date)
+                    Text(
+                        text = strings.repeatHeader,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val hasDueDate = draft.dueDateEpochDay != null
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TaskRepeat.entries.forEach { repeatOption ->
+                            val isSelected = if (hasDueDate) {
+                                draft.repeat == repeatOption
+                            } else {
+                                repeatOption == TaskRepeat.NONE
+                            }
+                            val isEnabled = repeatOption == TaskRepeat.NONE || hasDueDate
+                            FilterChip(
+                                selected = isSelected,
+                                enabled = isEnabled,
+                                onClick = {
+                                    val anchorDay = if (repeatOption == TaskRepeat.MONTHLY) {
+                                        draft.dueDateEpochDay?.let { CalendarDate.fromEpochDay(it).day }
+                                    } else {
+                                        null
+                                    }
+                                    draft = draft.copy(
+                                        repeat = repeatOption,
+                                        repeatAnchorDay = anchorDay
+                                    )
+                                },
+                                label = { Text(strings.repeatLabel(repeatOption)) },
+                                leadingIcon = if (repeatOption != TaskRepeat.NONE) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Repeat,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.testTag("task_repeat_${repeatOption.key}")
+                            )
+                        }
+                    }
+                    if (!hasDueDate) {
+                        Text(
+                            text = strings.repeatRequiresDueDate,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -449,8 +527,24 @@ fun TaskEditorDialog(
     if (showDatePicker) {
         FolioDatePickerDialog(
             initialEpochDay = draft.dueDateEpochDay,
-            onDateSelected = { draft = draft.copy(dueDateEpochDay = it) },
-            onClear = { draft = draft.copy(dueDateEpochDay = null, dueTimeMinutes = null) },
+            onDateSelected = { selectedDay ->
+                draft = draft.copy(
+                    dueDateEpochDay = selectedDay,
+                    repeatAnchorDay = if (draft.repeat == TaskRepeat.MONTHLY) {
+                        CalendarDate.fromEpochDay(selectedDay).day
+                    } else {
+                        null
+                    }
+                )
+            },
+            onClear = {
+                draft = draft.copy(
+                    dueDateEpochDay = null,
+                    dueTimeMinutes = null,
+                    repeat = TaskRepeat.NONE,
+                    repeatAnchorDay = null
+                )
+            },
             onDismiss = { showDatePicker = false }
         )
     }

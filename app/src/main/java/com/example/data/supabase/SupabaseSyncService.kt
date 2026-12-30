@@ -58,7 +58,11 @@ class SupabaseSyncService(
         val localJson = JSONObject(WorkspaceBackupManager.encodeToJson(localSnapshot))
 
         val notesRows = wrapRowsForTable(localJson.optJSONArray("notes") ?: JSONArray(), activeSession.userId)
-        val tasksRows = wrapRowsForTable(localJson.optJSONArray("tasks") ?: JSONArray(), activeSession.userId)
+        val tasksRows = wrapRowsForTable(
+            items = localJson.optJSONArray("tasks") ?: JSONArray(),
+            userId = activeSession.userId,
+            includeRepeatColumn = true
+        )
         val mindMapRows = wrapRowsForTable(localJson.optJSONArray("mindMapBoards") ?: JSONArray(), activeSession.userId)
 
         // Push local records (auto-refresh token once on 401)
@@ -132,7 +136,11 @@ class SupabaseSyncService(
         return first
     }
 
-    private fun wrapRowsForTable(items: JSONArray, userId: String): JSONArray {
+    private fun wrapRowsForTable(
+        items: JSONArray,
+        userId: String,
+        includeRepeatColumn: Boolean = false
+    ): JSONArray {
         val result = JSONArray()
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
@@ -142,6 +150,9 @@ class SupabaseSyncService(
                 put("id", id)
                 put("user_id", userId)
                 put("updated_at", item.optLong("updatedAt", System.currentTimeMillis()))
+                if (includeRepeatColumn) {
+                    put("repeat", item.optString("repeat", "none").ifBlank { "none" })
+                }
                 put("payload", item)
             }
             result.put(row)
@@ -156,6 +167,12 @@ class SupabaseSyncService(
             val payload = row.optJSONObject("payload")
                 ?: row.optString("payload").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
                 ?: row
+            if (row !== payload && (!payload.has("repeat") || payload.isNull("repeat")) && row.has("repeat") && !row.isNull("repeat")) {
+                val topRepeat = row.optString("repeat").takeIf { it.isNotBlank() }
+                if (topRepeat != null) {
+                    payload.put("repeat", topRepeat)
+                }
+            }
             result.put(payload)
         }
         return result

@@ -15,6 +15,7 @@ import com.example.data.model.NoteTemplate
 import com.example.data.model.SubtaskItem
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
+import com.example.data.model.TaskRepeat
 import com.example.data.model.UserPreferencesSnapshot
 import com.example.data.model.WorkspaceBackupData
 import com.example.util.CalendarDate
@@ -253,6 +254,9 @@ object WorkspaceBackupManager {
             }
         })
         put("isCompleted", task.isCompleted)
+        put("repeat", task.repeat.key)
+        if (task.repeatAnchorDay != null) put("repeatAnchorDay", task.repeatAnchorDay)
+        put("nextOccurrenceCreated", task.nextOccurrenceCreated)
         if (task.sourceNoteId != null) put("sourceNoteId", task.sourceNoteId)
         if (task.sourceNoteTitle != null) put("sourceNoteTitle", task.sourceNoteTitle)
         if (task.sourceChecklistItemId != null) put("sourceChecklistItemId", task.sourceChecklistItemId)
@@ -287,6 +291,9 @@ object WorkspaceBackupManager {
             category = obj.optString("category", "General").ifBlank { "General" },
             subtasks = subtasks,
             isCompleted = obj.optBoolean("isCompleted", false),
+            repeat = TaskRepeat.fromKey(obj.optString("repeat", "none")),
+            repeatAnchorDay = optNullableInt(obj, "repeatAnchorDay"),
+            nextOccurrenceCreated = obj.optBoolean("nextOccurrenceCreated", false),
             sourceNoteId = optNullableString(obj, "sourceNoteId"),
             sourceNoteTitle = optNullableString(obj, "sourceNoteTitle"),
             sourceChecklistItemId = optNullableString(obj, "sourceChecklistItemId"),

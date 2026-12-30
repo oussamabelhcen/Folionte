@@ -22,8 +22,10 @@ import com.example.data.model.NoteRecord
 import com.example.data.model.NoteTemplate
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
+import com.example.data.model.TaskRepeat
 import com.example.data.model.UserPreferencesSnapshot
 import com.example.data.model.WorkspaceBackupData
+import com.example.util.CalendarDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -293,7 +295,15 @@ class FolioRepository(
                         updatedAt = now
                     )
                 }
-                taskDao.upsertTask(syncedTask.toEntity())
+                if (existingTask != null) {
+                    persistTaskWithRecurrence(
+                        previous = existingTask.toDomain(),
+                        updated = syncedTask,
+                        now = now
+                    )
+                } else {
+                    taskDao.upsertTask(syncedTask.toEntity())
+                }
                 item.copy(linkedTaskId = taskId)
             }
         }
@@ -394,19 +404,141 @@ class FolioRepository(
 
     suspend fun saveTask(task: TaskRecord) {
         val now = System.currentTimeMillis()
-        val updated = task.copy(updatedAt = now)
-        taskDao.upsertTask(updated.toEntity())
-        syncTaskBackToSourceNote(updated)
+        val existing = taskDao.getTaskById(task.id)?.toDomain()
+        val normalizedRepeat = if (task.dueDateEpochDay == null) TaskRepeat.NONE else task.repeat
+        val normalizedAnchorDay = when {
+            normalizedRepeat != TaskRepeat.MONTHLY || task.dueDateEpochDay == null -> null
+            existing == null ||
+                existing.dueDateEpochDay != task.dueDateEpochDay ||
+                existing.repeat != TaskRepeat.MONTHLY -> CalendarDate.fromEpochDay(task.dueDateEpochDay).day
+            else -> existing.repeatAnchorDay ?: CalendarDate.fromEpochDay(task.dueDateEpochDay).day
+        }
+        val normalized = task.copy(
+            repeat = normalizedRepeat,
+            repeatAnchorDay = normalizedAnchorDay,
+            nextOccurrenceCreated = existing?.nextOccurrenceCreated ?: task.nextOccurrenceCreated,
+            updatedAt = now
+        )
+        val persisted = persistTaskWithRecurrence(
+            previous = existing,
+            updated = normalized,
+            now = now
+        )
+        syncTaskBackToSourceNote(persisted)
     }
 
     suspend fun toggleTaskCompletion(taskId: String) {
         val existing = taskDao.getTaskById(taskId)?.toDomain() ?: return
+        val now = System.currentTimeMillis()
         val toggled = existing.copy(
             isCompleted = !existing.isCompleted,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = now
         )
-        taskDao.upsertTask(toggled.toEntity())
-        syncTaskBackToSourceNote(toggled)
+        val persisted = persistTaskWithRecurrence(
+            previous = existing,
+            updated = toggled,
+            now = now
+        )
+        syncTaskBackToSourceNote(persisted)
+    }
+
+    private suspend fun persistTaskWithRecurrence(
+        previous: TaskRecord?,
+        updated: TaskRecord,
+        now: Long
+    ): TaskRecord {
+        val newlyCompleted = updated.isCompleted && previous?.isCompleted != true
+        val dueEpochDay = updated.dueDateEpochDay
+        val shouldSpawnNext = newlyCompleted &&
+            updated.repeat != TaskRepeat.NONE &&
+            dueEpochDay != null &&
+            !updated.nextOccurrenceCreated
+
+        if (!shouldSpawnNext) {
+            taskDao.upsertTask(updated.toEntity())
+            return updated
+        }
+
+        val (nextDueEpochDay, nextAnchorDay) = computeNextRecurringDueDate(
+            currentDueEpochDay = dueEpochDay!!,
+            repeat = updated.repeat,
+            anchorDay = updated.repeatAnchorDay
+        )
+        val completedRecord = updated.copy(
+            nextOccurrenceCreated = true,
+            updatedAt = now
+        )
+        val nextOccurrence = TaskRecord(
+            id = UUID.randomUUID().toString(),
+            title = updated.title,
+            description = updated.description,
+            dueDateEpochDay = nextDueEpochDay,
+            dueTimeMinutes = updated.dueTimeMinutes,
+            priority = updated.priority,
+            category = updated.category,
+            subtasks = updated.subtasks.map { sub ->
+                sub.copy(
+                    id = UUID.randomUUID().toString(),
+                    isCompleted = false
+                )
+            },
+            isCompleted = false,
+            repeat = updated.repeat,
+            repeatAnchorDay = nextAnchorDay,
+            nextOccurrenceCreated = false,
+            sourceNoteId = null,
+            sourceNoteTitle = null,
+            sourceChecklistItemId = null,
+            createdAt = now,
+            updatedAt = now
+        )
+        taskDao.upsertTasks(listOf(completedRecord.toEntity(), nextOccurrence.toEntity()))
+        return completedRecord
+    }
+
+    private fun computeNextRecurringDueDate(
+        currentDueEpochDay: Long,
+        repeat: TaskRepeat,
+        anchorDay: Int?,
+        today: CalendarDate = CalendarDate.today()
+    ): Pair<Long, Int?> {
+        val todayEpoch = today.toEpochDay()
+        val baseDate = CalendarDate.fromEpochDay(currentDueEpochDay)
+        return when (repeat) {
+            TaskRepeat.NONE -> currentDueEpochDay to null
+            TaskRepeat.DAILY -> {
+                val stepped = currentDueEpochDay + 1L
+                val nextEpoch = if (stepped > todayEpoch) stepped else todayEpoch + 1L
+                nextEpoch to null
+            }
+            TaskRepeat.WEEKLY -> {
+                var nextEpoch = currentDueEpochDay + 7L
+                if (nextEpoch <= todayEpoch) {
+                    val daysBehind = todayEpoch - nextEpoch
+                    val weeksToAdd = (daysBehind / 7L) + 1L
+                    nextEpoch += weeksToAdd * 7L
+                }
+                nextEpoch to null
+            }
+            TaskRepeat.MONTHLY -> {
+                val originalDay = (anchorDay ?: baseDate.day).coerceIn(1, 31)
+                var monthOffset = 1
+                var candidate = addMonthsClamped(baseDate, monthOffset, originalDay)
+                while (candidate.toEpochDay() <= todayEpoch) {
+                    monthOffset++
+                    candidate = addMonthsClamped(baseDate, monthOffset, originalDay)
+                }
+                candidate.toEpochDay() to originalDay
+            }
+        }
+    }
+
+    private fun addMonthsClamped(base: CalendarDate, monthsToAdd: Int, anchorDay: Int): CalendarDate {
+        val totalMonths = (base.year * 12 + (base.month - 1)) + monthsToAdd
+        val newYear = Math.floorDiv(totalMonths, 12)
+        val newMonth = Math.floorMod(totalMonths, 12) + 1
+        val clampedDay = anchorDay.coerceAtMost(CalendarDate.daysInMonth(newYear, newMonth))
+        return CalendarDate(newYear, newMonth, clampedDay)
     }
 
     suspend fun toggleSubtask(taskId: String, subtaskId: String) {

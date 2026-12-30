@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.data.model.TaskFilter
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRepeat
 import com.example.util.CalendarDate
 
 enum class AppLanguage(
@@ -120,6 +121,12 @@ data class AppStrings(
     val noCompletedTasks: String,
     val emptyTasksHint: String,
     val createTask: String,
+    val repeatHeader: String,
+    val repeatNone: String,
+    val repeatDaily: String,
+    val repeatWeekly: String,
+    val repeatMonthly: String,
+    val repeatRequiresDueDate: String,
     // Calendar
     val month: String,
     val week: String,
@@ -216,6 +223,13 @@ data class AppStrings(
         TaskPriority.HIGH -> priorityHigh
         TaskPriority.MEDIUM -> priorityMedium
         TaskPriority.LOW -> priorityLow
+    }
+
+    fun repeatLabel(repeat: TaskRepeat): String = when (repeat) {
+        TaskRepeat.NONE -> repeatNone
+        TaskRepeat.DAILY -> repeatDaily
+        TaskRepeat.WEEKLY -> repeatWeekly
+        TaskRepeat.MONTHLY -> repeatMonthly
     }
 
     fun formatFullDayHeader(date: CalendarDate): String {
@@ -345,6 +359,12 @@ val EnglishStrings = AppStrings(
     noCompletedTasks = "No completed tasks yet",
     emptyTasksHint = "Create standalone tasks with priorities and subtasks, or sync checklist items directly from your Notes.",
     createTask = "Create Task",
+    repeatHeader = "REPEAT",
+    repeatNone = "None",
+    repeatDaily = "Daily",
+    repeatWeekly = "Weekly",
+    repeatMonthly = "Monthly",
+    repeatRequiresDueDate = "Set a due date to enable repeating",
     month = "Month",
     week = "Week",
     day = "Day",
@@ -520,6 +540,12 @@ val FrenchStrings = AppStrings(
     noCompletedTasks = "Aucune tâche terminée",
     emptyTasksHint = "Créez des tâches avec priorités et sous-tâches, ou synchronisez vos notes.",
     createTask = "Créer une tâche",
+    repeatHeader = "RÉPÉTITION",
+    repeatNone = "Aucune",
+    repeatDaily = "Quotidienne",
+    repeatWeekly = "Hebdomadaire",
+    repeatMonthly = "Mensuelle",
+    repeatRequiresDueDate = "Définissez une date d'échéance pour activer la répétition",
     month = "Mois",
     week = "Semaine",
     day = "Jour",
@@ -695,6 +721,12 @@ val ArabicStrings = AppStrings(
     noCompletedTasks = "لا توجد مهام مكتملة بعد",
     emptyTasksHint = "أنشئ مهاماً بالأولويات والمهام الفرعية، أو زامن قوائم الملاحظات مباشرة.",
     createTask = "إنشاء مهمة",
+    repeatHeader = "التكرار",
+    repeatNone = "بدون",
+    repeatDaily = "يومياً",
+    repeatWeekly = "أسبوعياً",
+    repeatMonthly = "شهرياً",
+    repeatRequiresDueDate = "حدد تاريخ استحقاق لتفعيل التكرار",
     month = "شهر",
     week = "أسبوع",
     day = "يوم",

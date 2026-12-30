@@ -64,6 +64,18 @@ enum class TaskPriority(val key: String, val label: String, val sortRank: Int) {
     }
 }
 
+enum class TaskRepeat(val key: String, val label: String) {
+    NONE("none", "None"),
+    DAILY("daily", "Daily"),
+    WEEKLY("weekly", "Weekly"),
+    MONTHLY("monthly", "Monthly");
+
+    companion object {
+        fun fromKey(key: String?): TaskRepeat =
+            entries.find { it.key.equals(key, ignoreCase = true) } ?: NONE
+    }
+}
+
 enum class TaskFilter(val label: String) {
     ALL("All"),
     TODAY("Today"),
@@ -119,6 +131,9 @@ data class TaskRecord(
     val category: String = "General",
     val subtasks: List<SubtaskItem> = emptyList(),
     val isCompleted: Boolean = false,
+    val repeat: TaskRepeat = TaskRepeat.NONE,
+    val repeatAnchorDay: Int? = null,
+    val nextOccurrenceCreated: Boolean = false,
     val sourceNoteId: String? = null,
     val sourceNoteTitle: String? = null,
     val sourceChecklistItemId: String? = null,

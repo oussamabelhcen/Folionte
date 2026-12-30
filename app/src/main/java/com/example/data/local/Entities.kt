@@ -16,6 +16,7 @@ import com.example.data.model.NoteTemplate
 import com.example.data.model.SubtaskItem
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecord
+import com.example.data.model.TaskRepeat
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +49,9 @@ data class TaskEntity(
     val category: String,
     val subtasksJson: String,
     val isCompleted: Boolean,
+    val repeat: String = TaskRepeat.NONE.key,
+    val repeatAnchorDay: Int? = null,
+    val nextOccurrenceCreated: Boolean = false,
     val sourceNoteId: String?,
     val sourceNoteTitle: String?,
     val sourceChecklistItemId: String?,
@@ -126,6 +130,9 @@ object EntityMapper {
         category = category,
         subtasks = decodeSubtasks(subtasksJson),
         isCompleted = isCompleted,
+        repeat = TaskRepeat.fromKey(repeat),
+        repeatAnchorDay = repeatAnchorDay,
+        nextOccurrenceCreated = nextOccurrenceCreated,
         sourceNoteId = sourceNoteId,
         sourceNoteTitle = sourceNoteTitle,
         sourceChecklistItemId = sourceChecklistItemId,
@@ -143,6 +150,9 @@ object EntityMapper {
         category = category,
         subtasksJson = encodeSubtasks(subtasks),
         isCompleted = isCompleted,
+        repeat = repeat.key,
+        repeatAnchorDay = repeatAnchorDay,
+        nextOccurrenceCreated = nextOccurrenceCreated,
         sourceNoteId = sourceNoteId,
         sourceNoteTitle = sourceNoteTitle,
         sourceChecklistItemId = sourceChecklistItemId,
