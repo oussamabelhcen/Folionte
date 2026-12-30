@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Folio</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_brainstorming">Brainstorming</string>
+    <string name="workspace_subtitle">Personal Workspace</string>
+    <string name="search_notes_hint">Search notes, folders, #tags…</string>
+    <string name="pinned_section">Pinned</string>
+    <string name="other_notes_section">Notes</string>
+    <string name="archived_section">Archived</string>
+    <string name="show_archive">Archive</string>
+    <string name="all_folders">All</string>
+    <string name="new_note">New note</string>
+    <string name="new_task">New task</string>
+    <string name="mind_map_title">Mind Map Studio</string>
+    <string name="mind_map_subtitle">Coming in Stage 2</string>
+    <string name="mind_map_description">Visual spatial canvases, connected idea nodes, and instant conversion from brainstorm clusters into notes and scheduled tasks.</string>
+    <string name="theme_light">Light mode</string>
+    <string name="theme_dark">Dark mode</string>
+    <string name="open_navigation">Open navigation</string>
+    <string name="toggle_theme">Toggle color theme</string>
+</resources>
